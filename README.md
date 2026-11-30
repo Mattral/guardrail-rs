@@ -93,8 +93,9 @@ Docker and Kubernetes setups are in
   SSNs, IP addresses and API keys are replaced before the request leaves.
   On a labelled PII dataset it removed over 99% of emails, SSNs, IP
   addresses, valid card numbers and US-format phone numbers, 87% of
-  international phone numbers, and only 2% of API keys without a known
-  prefix such as `sk-`
+  international phone numbers, and 48% of API keys. A key is caught when
+  it has a known prefix such as `sk-` or follows a phrase like "API key"
+  or `api_key=`; a bare random token is not
   ([results](https://github.com/Mattral/guardrail-rs/blob/main/eval/RESULTS-pii.md)). On by default for requests;
   for model responses, turn on `redact_responses`.
 - **Your own rules.** Block keywords, cap token counts, or require a system

@@ -85,9 +85,12 @@ provider, creating a data-governance and compliance risk.
   The `onnx-pii` Cargo feature is reserved for NER-based detection but is
   not implemented and has no effect.
 - Measured on a labelled dataset
-  ([`eval/RESULTS-pii.md`](../eval/RESULTS-pii.md)): API keys without a
-  known prefix such as `sk-` mostly get through (2% removed), and about
-  13% of international phone numbers do, including unseparated national
+  ([`eval/RESULTS-pii.md`](../eval/RESULTS-pii.md)): about half of API
+  keys get through (48% removed). A key is only recognised by a known
+  prefix (`sk-`, `ghp_`, `Bearer`) or a phrase naming it right before it
+  ("API key", `api_key=`, "client secret is"); a bare random token, such as
+  a UUID, is not, because it can't be told apart from other IDs. About 13%
+  of international phone numbers get through too, including unseparated national
   numbers (`01232836463`) and 8-digit local ones (`6609-3827`), which look
   too much like other IDs to match safely.
 - The phone pattern also replaces other numbers in phone-like formats,
