@@ -162,8 +162,8 @@ guardrail-rs reaches **1.0** when:
    (`server.max_concurrent_requests`, answered with `503` and
    `Retry-After`), which also bounds the ML model queues; a per-model
    limit weighted by input length is still open.
-3. **Streaming is covered.** Response redaction works on every streamed
-   route.
+3. **Streaming is covered.** Done: response redaction works on every
+   streamed route, including the Responses API.
 4. **The configuration is stable.** No breaking changes to
    `guardrail.toml` within 1.x.
 

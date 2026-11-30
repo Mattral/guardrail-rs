@@ -38,6 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Streamed `/v1/responses` output is redacted when response redaction is
+  on, instead of being refused with `400 streaming_not_allowed`. Text deltas
+  (`response.output_text.delta`) go through the streaming redactor, so a
+  value split across deltas is still caught, and the full-text copies in
+  `response.output_text.done`, `response.content_part.done`,
+  `response.output_item.done` and `response.completed` are redacted whole.
+  `streaming_responses = "reject"` still refuses streamed requests on every
+  route. Rust API: `sse::SseRedactor::for_responses_api`.
 - `server.max_concurrent_requests`: the most scanned and passthrough
   requests handled at once. Over it, a request gets `503` with code
   `overloaded` and `Retry-After: 1` before its body is read, counted in

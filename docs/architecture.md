@@ -215,15 +215,23 @@ three paths by the upstream response's content type:
 
 **Incremental redaction.** `SseRedactor` reassembles server-sent events
 regardless of how the bytes are split, and feeds each choice's
-(`choices[].delta.content`, OpenAI-compatible) or content block's
-(`delta.text`, Anthropic) text through its own
+(`choices[].delta.content`, OpenAI-compatible), content block's
+(`delta.text`, Anthropic) or output text part's (`response.output_text.delta`,
+OpenAI Responses API) text through its own
 [`StreamingPiiRedactor`](../crates/guardrail-classifiers/src/pii_stream.rs).
 That redactor holds back the most recent text, at least 64 bytes and up to
 the last word boundary, until it knows no PII value could still be
 completing. So `"user@"` followed by `"example.com"` is released as
 `[EMAIL]`, never as a partial address. Held-back text is released as more
 arrives, or before the choice's `finish_reason`, the block's
-`content_block_stop`, or `data: [DONE]`. Its guarantee, checked by property
+`content_block_stop`, the part's `response.output_text.done`, or
+`data: [DONE]`. A release that has no upstream event to ride on goes out as
+a synthetic delta event of the same kind; for the Responses API it copies
+the part's `item_id` and the `done` event's `sequence_number`. The
+Responses API also repeats the full text in `response.output_text.done`,
+`response.content_part.done`, `response.output_item.done` and the final
+`response.completed` (or `incomplete` / `failed`); those copies are
+redacted whole. Its guarantee, checked by property
 tests over random inputs and random splits: the concatenated output equals
 redacting the whole text at once. Every other field and event (tool-call
 arguments, usage, pings, comments) passes through unchanged. Tool-call
