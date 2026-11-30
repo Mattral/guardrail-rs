@@ -50,6 +50,9 @@ pub struct Metrics {
     /// (`"over_limit"`, or `"unmeasured"` for input longer than the stage
     /// measures).
     pub stage_oversize_total: IntCounterVec,
+    /// Total number of requests turned away with `503 overloaded`, labeled
+    /// by the limit that was full (`"proxy"`: `server.max_concurrent_requests`).
+    pub overload_rejections_total: IntCounterVec,
     /// Current number of in-flight HTTP connections being served.
     pub active_connections: Gauge,
     /// The registry these metrics are registered in.
@@ -181,6 +184,16 @@ impl Metrics {
         )
         .expect("valid metric definition");
 
+        let overload_rejections_total = IntCounterVec::new(
+            Opts::new(
+                "guardrail_overload_rejections_total",
+                "Total number of requests answered 503 overloaded, labeled by the limit \
+                 that was full.",
+            ),
+            &["limit"],
+        )
+        .expect("valid metric definition");
+
         let active_connections = Gauge::new(
             "guardrail_active_connections",
             "Current number of in-flight HTTP connections being served.",
@@ -221,6 +234,9 @@ impl Metrics {
             .register(Box::new(stage_oversize_total.clone()))
             .expect("register stage_oversize_total");
         registry
+            .register(Box::new(overload_rejections_total.clone()))
+            .expect("register overload_rejections_total");
+        registry
             .register(Box::new(active_connections.clone()))
             .expect("register active_connections");
 
@@ -236,6 +252,7 @@ impl Metrics {
             upstream_errors_total,
             pipeline_errors_total,
             stage_oversize_total,
+            overload_rejections_total,
             active_connections,
             registry,
         }

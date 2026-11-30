@@ -633,6 +633,92 @@ async fn streaming_request_is_rejected_when_configured() {
     handle.shutdown();
 }
 
+// ── Concurrency limit ─────────────────────────────────────────────────────────
+
+/// With `server.max_concurrent_requests = 1`, a request that arrives while
+/// another is in flight gets `503 overloaded` with `Retry-After`, health
+/// checks still answer, and the next request after the first finishes is
+/// served.
+#[tokio::test]
+async fn requests_over_the_concurrency_limit_get_503() {
+    let upstream = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"id": "chatcmpl-slow", "choices": []}))
+                .set_delay(Duration::from_millis(1500)),
+        )
+        .mount(&upstream)
+        .await;
+
+    let config_toml = format!(
+        r#"
+        [server]
+        host = "127.0.0.1"
+        port = 0
+        max_concurrent_requests = 1
+
+        [upstream]
+        url = "{}"
+        "#,
+        upstream.uri()
+    );
+    let (handle, _f) = start_proxy(&config_toml).await;
+    let addr = handle.local_addr();
+    let client = reqwest::Client::new();
+    let request = || {
+        client
+            .post(format!("http://{addr}/v1/chat/completions"))
+            .json(&json!({
+                "model": "gpt-4o",
+                "messages": [{"role": "user", "content": "Hello"}]
+            }))
+            .send()
+    };
+
+    let first = tokio::spawn(request());
+    // Wait until the first request is in flight upstream, holding the
+    // proxy's only place.
+    for _ in 0..200 {
+        if !upstream.received_requests().await.unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    let second = request().await.unwrap();
+    assert_eq!(second.status(), 503);
+    assert_eq!(second.headers()["retry-after"], "1");
+    let body: serde_json::Value = second.json().await.unwrap();
+    assert_eq!(body["error"]["code"], "overloaded");
+
+    let health = client
+        .get(format!("http://{addr}/healthz"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(health.status(), 200);
+
+    assert_eq!(first.await.unwrap().unwrap().status(), 200);
+    assert_eq!(request().await.unwrap().status(), 200);
+
+    let metrics = client
+        .get(format!("http://{addr}/metrics"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(
+        metrics.contains(r#"guardrail_overload_rejections_total{limit="proxy"} 1"#),
+        "{metrics}"
+    );
+
+    handle.shutdown();
+}
+
 // ── NDJSON audit log ──────────────────────────────────────────────────────────
 // Full audit-log writer tests (file rotation, NDJSON format, target filtering)
 // live in `crates/guardrail-proxy/src/audit_log.rs` as unit tests.
