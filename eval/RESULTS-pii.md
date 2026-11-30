@@ -22,7 +22,7 @@ How to read these numbers: [README.md](README.md#pii).
 | ssn | Ssn | 74 of 74: 100.0% (95.1–100.0%) | 45 of 45: 100.0% (92.1–100.0%) | 29 of 29: 100.0% (88.3–100.0%) |
 | ipv4 | IpAddress | 47 of 47: 100.0% (92.4–100.0%) | 22 of 22: 100.0% (85.1–100.0%) | 25 of 25: 100.0% (86.7–100.0%) |
 | ipv6 | IpAddress | 23 of 23: 100.0% (85.7–100.0%) | 10 of 10: 100.0% (72.2–100.0%) | 13 of 13: 100.0% (77.2–100.0%) |
-| api_key | ApiKey | 0 of 34: 0.0% (0.0–10.2%) | 0 of 12: 0.0% (0.0–24.2%) | 0 of 22: 0.0% (0.0–14.9%) |
+| api_key | ApiKey | 19 of 34: 55.9% (39.5–71.1%) | 5 of 12: 41.7% (19.3–68.0%) | 14 of 22: 63.6% (43.0–80.3%) |
 
 ### What each pattern matched
 
@@ -33,7 +33,7 @@ How to read these numbers: [README.md](README.md#pii).
 | CreditCard | 19 | 14 | 5 | 0 |
 | Ssn | 89 | 74 | 10 | 5 |
 | IpAddress | 144 | 77 | 62 | 5 |
-| ApiKey | 1 | 1 | 0 | 0 |
+| ApiKey | 23 | 21 | 2 | 0 |
 | AwsKey | 0 | 0 | 0 | 0 |
 
 ## Nemotron-PII, full test split
@@ -51,7 +51,7 @@ All 100,000 records of the test split, fetched with `eval/fetch-nemotron-pii.py`
 | ssn | Ssn | 6045 of 6062: 99.7% (99.6–99.8%) | 3967 of 3975: 99.8% (99.6–99.9%) | 2078 of 2087: 99.6% (99.2–99.8%) |
 | ipv4 | IpAddress | 6077 of 6078: 100.0% (99.9–100.0%) | 3224 of 3224: 100.0% (99.9–100.0%) | 2853 of 2854: 100.0% (99.8–100.0%) |
 | ipv6 | IpAddress | 3135 of 3139: 99.9% (99.7–100.0%) | 1648 of 1652: 99.8% (99.4–99.9%) | 1487 of 1487: 100.0% (99.7–100.0%) |
-| api_key | ApiKey | 96 of 4667: 2.1% (1.7–2.5%) | 46 of 2277: 2.0% (1.5–2.7%) | 50 of 2390: 2.1% (1.6–2.7%) |
+| api_key | ApiKey | 2253 of 4667: 48.3% (46.8–49.7%) | 1108 of 2277: 48.7% (46.6–50.7%) | 1145 of 2390: 47.9% (45.9–49.9%) |
 
 ### What each pattern matched
 
@@ -62,5 +62,5 @@ All 100,000 records of the test split, fetched with `eval/fetch-nemotron-pii.py`
 | CreditCard | 2383 | 1527 | 841 | 15 |
 | Ssn | 7687 | 6043 | 1212 | 432 |
 | IpAddress | 18013 | 10469 | 7324 | 220 |
-| ApiKey | 242 | 239 | 3 | 0 |
+| ApiKey | 2995 | 2659 | 331 | 5 |
 | AwsKey | 0 | 0 | 0 | 0 |

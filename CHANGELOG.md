@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The `api_key` pattern also matches a token of 16+ characters that mixes
+  letters and digits right after a phrase naming a key or secret ("API
+  key", `api_key=`, "access token:", "client secret is"); only the token is
+  replaced. On the Nemotron-PII test split, API keys redacted went from
+  2.1% to 48.3%, with 5 matches on unlabelled text. Developed on the train
+  split.
 - The `phone` pattern also matches international numbers with a country
   code (`+7 495 728-5438`) and national numbers with a leading 0 and
   separators (`0161 457 8932`), with 9–15 digits and not in SSN shape. On

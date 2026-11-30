@@ -1,9 +1,9 @@
 {
   "matches": {
     "ApiKey": {
-      "other_labelled": 0,
-      "own_kind": 1,
-      "total": 1,
+      "other_labelled": 2,
+      "own_kind": 21,
+      "total": 23,
       "unlabelled": 0
     },
     "AwsKey": {
@@ -48,15 +48,15 @@
     "api_key": {
       "all": [
         34,
-        0
+        19
       ],
       "intl": [
         22,
-        0
+        14
       ],
       "us": [
         12,
-        0
+        5
       ]
     },
     "credit_debit_card": {

@@ -115,7 +115,7 @@ Unknown IDs are rejected by validation.
 | `credit_card` | `[CARD]` | 13–19 digit sequences; subject to `validate_luhn`. |
 | `ssn` | `[SSN]` | `123-45-6789` or `123 45 6789`. |
 | `ip_address` | `[IP_ADDRESS]` | IPv4 and simplified IPv6. Clock times such as `18:22:45` are not matched. |
-| `api_key` | `[API_KEY]` | OpenAI (`sk-...`), Anthropic (`sk-ant-...`), GitHub (`ghp_`/`gho_`/`ghs_`), and `Bearer <token>`. |
+| `api_key` | `[API_KEY]` | OpenAI (`sk-...`), Anthropic (`sk-ant-...`), GitHub (`ghp_`/`gho_`/`ghs_`), and `Bearer <token>`; also a token of 16+ characters mixing letters and digits right after a phrase naming a key or secret (`API key`, `api_key=`, `access token:`, `client secret is`), where only the token is replaced. |
 | `aws_key` | `[AWS_KEY]` | AWS access key IDs (`AKIA...`). |
 
 Override any of these:
