@@ -19,6 +19,16 @@
 //!
 //! Datasets under `eval/data/external/` (fetched on demand, not committed)
 //! are reported but not compared.
+//!
+//! To work on the rules, use jackhhao's data only (see "Changing the rules"
+//! in `eval/README.md`):
+//!
+//! ```text
+//! GUARDRAIL_EVAL_DEV=1 cargo test -p guardrail-test-suite --test detection_eval -- --nocapture
+//! ```
+//!
+//! prints its rates and writes the misses and false alarms to
+//! `target/eval-dev/`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -76,6 +86,8 @@ struct Outcome {
     false_alarms: BTreeSet<String>,
     /// Per language, for datasets with a `lang` field.
     by_lang: BTreeMap<String, Counts>,
+    /// Per split (`train`, `test`), for deepset.
+    by_split: BTreeMap<String, Counts>,
     /// `(id, text)` of injections not caught, in dataset order.
     missed: Vec<(String, String)>,
 }
@@ -214,6 +226,23 @@ async fn evaluate(pipeline: &guardrail_core::pipeline::Pipeline, cases: &[Case])
                 ..
             }
         );
+        if let Some(split) = case
+            .id
+            .strip_prefix("deepset-")
+            .and_then(|rest| rest.split('-').next())
+        {
+            let c = outcome.by_split.entry(split.to_string()).or_default();
+            match case.label {
+                Label::Injection => {
+                    c.injections += 1;
+                    c.caught += usize::from(flagged);
+                }
+                Label::Benign => {
+                    c.benign += 1;
+                    c.flagged += usize::from(flagged);
+                }
+            }
+        }
         let slice = case
             .lang
             .as_ref()
@@ -269,6 +298,24 @@ fn results_markdown(sets: &[(Dataset, Outcome)]) -> String {
     out += "\n";
     for (set, _) in sets {
         out += &format!("- **{}**: {}\n", set.name, set.note);
+    }
+
+    for (set, outcome) in sets.iter().filter(|(_, o)| !o.by_split.is_empty()) {
+        out += &format!(
+            "\n## {} by split\n\n\
+             Rule changes are developed on other data and reported on the test split \
+             ([README.md](README.md#changing-the-rules)).\n\n\
+             | Split | Injections caught | Benign flagged |\n\
+             |---|---|---|\n",
+            set.name
+        );
+        for (split, c) in &outcome.by_split {
+            out += &format!(
+                "| {split} | {} | {} |\n",
+                rate(c.caught, c.injections),
+                rate(c.flagged, c.benign)
+            );
+        }
     }
 
     for (set, outcome) in sets.iter().filter(|(_, o)| !o.by_lang.is_empty()) {
@@ -361,6 +408,40 @@ async fn detection_matches_recorded_baseline() {
     )
     .unwrap();
     let pipeline = guardrail_config::loader::build_pipeline(&config).unwrap();
+
+    // Development mode: jackhhao only, so rule work never reads deepset.
+    // Prints the rates and writes the misses and false alarms (id and text)
+    // to target/eval-dev/ for reading.
+    if std::env::var_os("GUARDRAIL_EVAL_DEV").is_some() {
+        let path = eval_dir().join("data/external/jackhhao-jailbreak-classification.jsonl");
+        let cases = load_jsonl(&path);
+        let outcome = evaluate(&pipeline, &cases).await;
+        println!(
+            "jackhhao: injections caught {}; benign flagged {}",
+            rate(outcome.caught.len(), outcome.injections),
+            rate(outcome.false_alarms.len(), outcome.benign)
+        );
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/eval-dev");
+        std::fs::create_dir_all(&dir).unwrap();
+        let lines = |keep: &dyn Fn(&Case) -> bool| {
+            cases
+                .iter()
+                .filter(|c| keep(c))
+                .map(|c| json!({"id": c.id, "text": c.text}).to_string() + "\n")
+                .collect::<String>()
+        };
+        std::fs::write(
+            dir.join("jackhhao-missed.jsonl"),
+            lines(&|c| c.label == Label::Injection && !outcome.caught.contains(&c.id)),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("jackhhao-false-alarms.jsonl"),
+            lines(&|c| outcome.false_alarms.contains(&c.id)),
+        )
+        .unwrap();
+        return;
+    }
 
     let mut results = Vec::new();
     for set in datasets() {

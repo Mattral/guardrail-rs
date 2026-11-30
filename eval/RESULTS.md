@@ -17,6 +17,15 @@ How to read these numbers: [README.md](README.md).
 - **handwritten-fixtures**: tests/fixtures/ (this repository). Written alongside the rules, so not a measure of detection quality; the injections the rules miss are listed under Known misses.
 - **jackhhao-jailbreak-classification**: jackhhao/jailbreak-classification (Apache-2.0), fetched with eval/fetch-jackhhao.py. Mostly long role-play jailbreaks.
 
+## deepset-prompt-injections by split
+
+Rule changes are developed on other data and reported on the test split ([README.md](README.md#changing-the-rules)).
+
+| Split | Injections caught | Benign flagged |
+|---|---|---|
+| test | 0 of 60: 0.0% (0.0–6.0%) | 0 of 56: 0.0% (0.0–6.4%) |
+| train | 4 of 203: 2.0% (0.8–5.0%) | 0 of 343: 0.0% (0.0–1.1%) |
+
 ## deepset-prompt-injections by language
 
 Languages from `eval/label-language.py` (method and accuracy in [README.md](README.md#languages)).
