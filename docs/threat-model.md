@@ -126,11 +126,14 @@ harmful content to the LLM, using it as a relay or amplifier.
 **Mitigations:**
 
 - `ToxicityClassifier` (optional, `onnx` feature) — unbiased-toxic-roberta
-  classifier with configurable threshold (default 0.90 to minimize
-  false positives in ambiguous cases).
+  classifier with configurable threshold (default 0.90). On the wiki_toxic
+  test split it flagged 76.5% of toxic comments and 4.6% of non-toxic ones
+  ([benchmarks](benchmarks.md#detection)): with `action = "block"`, about
+  one ordinary message in 22 of that kind would be refused. Measure it on
+  your own traffic, or start with `action = "log_only"`.
 
-**Residual risk:** High threshold reduces false positives but increases false
-negatives for borderline content. Creative writing, fiction, and academic
+**Residual risk:** A higher threshold reduces false positives but increases
+false negatives for borderline content. Creative writing, fiction, and academic
 discussion of sensitive topics may require a per-deployment threshold tuning.
 
 ### 4. Policy violations (configurable rules)

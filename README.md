@@ -104,7 +104,10 @@ Docker and Kubernetes setups are in
 - **Optional ML models** (`--features onnx`, experimental). A DeBERTa
   prompt-injection model and a RoBERTa toxicity model, run locally with
   ONNX Runtime on the CPU. Much better at injection than the patterns, and
-  much slower (see below).
+  much slower (see below). The toxicity model flagged 77% of toxic
+  Wikipedia comments but also 4.6% of ordinary ones, so consider
+  `action = "log_only"` for it before blocking
+  ([results](https://github.com/Mattral/guardrail-rs/blob/main/docs/benchmarks.md#detection)).
 
 ## What it does not do
 
@@ -161,8 +164,8 @@ guardrail-rs reaches **1.0** when:
 
 1. **Detection is measured and stated.** Every check is measured on
    labelled data, with intervals and the method published, and the
-   defaults say plainly what they catch. Done for prompt injection and PII;
-   the optional toxicity model is next.
+   defaults say plainly what they catch. Done for prompt injection, PII and
+   the optional toxicity model.
 2. **Load is bounded inside the proxy.** Done for requests in flight
    (`server.max_concurrent_requests`, answered with `503` and
    `Retry-After`), which also bounds the ML model queues; a per-model
