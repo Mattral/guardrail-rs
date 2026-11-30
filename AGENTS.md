@@ -10,8 +10,9 @@ guardrail-rs is a reverse proxy, written in Rust, that sits between an app
 and an LLM provider. It checks each chat request (pattern rules for prompt
 injection, PII redaction, user policy rules, optional ONNX classifiers),
 then forwards, redacts or refuses it. It is experimental: the bundled
-injection rules catch 1.5% of a public injection dataset (`eval/RESULTS.md`),
-so never describe it as a reliable security control.
+injection rules catch 2% of a public injection dataset and none of its
+held-out test split (`eval/RESULTS.md`), so never describe it as a reliable
+security control.
 
 ## Crates
 

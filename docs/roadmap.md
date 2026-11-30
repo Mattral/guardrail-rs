@@ -67,13 +67,11 @@ Open work, grouped by what it needs to run. Measurements go in
 - [ ] Dependency upgrades: `prometheus` 0.14, `criterion` 0.8, `toml` 1.x,
   `rstest` 0.28; evaluate `reqwest` 0.13 separately (its TLS
   defaults change).
-- [ ] Detection quality: the bundled injection rules catch 1.5% of the
-  injections in deepset/prompt-injections ([`eval/`](../eval/README.md)).
-  Raise that without new false alarms: normalize text before matching
-  (NFKC, remove zero-width and bidi characters, map common look-alike
-  characters) and broaden the injection phrasings ("prior", "preceding",
-  "every" …), with an offset map so PII redaction still lands on the
-  original text. The evaluation test records each change.
-- [ ] Measure PII detection the way injection is measured: a labelled
-  dataset with a redistributable licence, per-entity catch rate and false
-  redactions, and a baseline in CI.
+- [ ] Detection quality: the bundled injection rules catch 43% of
+  jackhhao's jailbreak templates but 2.3% of deepset/prompt-injections and
+  none of its held-out test split ([`eval/`](../eval/README.md)): deepset's
+  short task hijacks and German prompts need more than phrase rules. Next:
+  normalize text before matching (NFKC, remove zero-width and bidi
+  characters, map common look-alike characters), with an offset map so PII
+  redaction still lands on the original text. The evaluation test records
+  each change.

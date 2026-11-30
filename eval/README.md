@@ -83,6 +83,15 @@ the rules to it:
   phrasings to add.
 - Record the new results as described above, so the change and its effect
   land in the same commit.
+- `GUARDRAIL_EVAL_DEV=1 cargo test -p guardrail-test-suite --test detection_eval -- --nocapture`
+  runs jackhhao only and writes its misses and false alarms to
+  `target/eval-dev/`. For false alarms on ordinary text, the Nemotron-PII
+  train split (business documents, none of them injections) is a useful
+  second check.
+
+Disclosure: 60 deepset rows (drawn with `random.seed(20261120)`) were read
+for the hand check of the language labels below. No rule wording was taken
+from them.
 
 ## Languages
 

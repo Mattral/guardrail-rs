@@ -45,12 +45,15 @@ persona.
 
 **Mitigations:**
 
-- `RegexInjectionScanner` (on by default) — single-pass `RegexSet` over 28
-  bundled patterns covering jailbreaks, system-prompt extraction,
+- `RegexInjectionScanner` (on by default) — single-pass `RegexSet` over 37
+  bundled patterns covering jailbreak templates, system-prompt extraction,
   delimiter-injection, and capability-elicitation attempts. It matches the
-  phrasings it was written for and little else: on [deepset/prompt-injections](https://huggingface.co/datasets/deepset/prompt-injections) it
-  catches 4 of 263 injections (1.5%) and flags none of 399 benign prompts
-  ([results](../eval/RESULTS.md)).
+  phrasings it was written for and little else. On
+  jackhhao/jailbreak-classification, which the template rules were
+  developed on, it catches 289 of 666 jailbreaks (43%); on
+  [deepset/prompt-injections](https://huggingface.co/datasets/deepset/prompt-injections),
+  6 of 263 (2.3%), and none of the 60 in its held-out test split. It flags
+  none of either dataset's benign prompts ([results](../eval/RESULTS.md)).
 - `OnnxInjectionClassifier` (optional, `onnx` feature) — DeBERTa-based
   classifier for paraphrased attempts the patterns miss. On the same
   dataset, at the default threshold, it catches 106 of 263 injections

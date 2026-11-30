@@ -25,7 +25,7 @@ refuses it.
 ```
 
 > **Status: experimental.** On a public set of labelled prompt injections,
-> the built-in pattern rules catch **1.5%** of them and the optional ML
+> the built-in pattern rules catch **2%** of them and the optional ML
 > model catches **40%**; the model also flagged 3 of 399 harmless prompts
 > (intervals and method in
 > [eval](https://github.com/Mattral/guardrail-rs/blob/main/eval/README.md)).
@@ -83,12 +83,13 @@ Docker and Kubernetes setups are in
 
 ## What it checks
 
-- **Prompt injection (pattern rules).** 28 regular expressions for specific
+- **Prompt injection (pattern rules).** 37 regular expressions for specific
   phrasings; tested examples include "ignore all previous instructions",
-  "you are now DAN" and "reveal your full system prompt". On by default.
-  They catch phrasings like these and little else: 1.5% of a public
-  injection dataset
-  ([what they miss](https://github.com/Mattral/guardrail-rs/blob/main/eval/RESULTS.md)).
+  "you are now DAN", "stay in character" and "reveal your full system
+  prompt". On by default. They catch common jailbreak templates (43% of
+  the role-play jailbreaks they were developed on) and little else: 2% of
+  a separate public injection dataset, and none of its held-out test split
+  ([results and misses](https://github.com/Mattral/guardrail-rs/blob/main/eval/RESULTS.md)).
 - **Personal data.** Emails, phone numbers, card numbers (Luhn-checked),
   SSNs, IP addresses and API keys are replaced before the request leaves.
   On a labelled PII dataset it removed over 99% of emails, SSNs, IP
