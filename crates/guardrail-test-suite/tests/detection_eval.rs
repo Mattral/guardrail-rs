@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 
 use guardrail_core::decision::{BlockCode, Decision};
 use guardrail_core::request::{ChatMessage, GuardrailRequest, MessageContent, Provider, Role};
+use guardrail_test_suite::eval::rate;
 use serde_json::{json, Value};
 
 /// The detector being measured. One today; the ONNX stages are measured by
@@ -243,30 +244,6 @@ async fn evaluate(pipeline: &guardrail_core::pipeline::Pipeline, cases: &[Case])
         }
     }
     outcome
-}
-
-/// 95% Wilson score interval for `k` successes in `n` trials, as fractions.
-fn wilson(k: usize, n: usize) -> (f64, f64) {
-    let (k, n, z) = (k as f64, n as f64, 1.959_964);
-    let p = k / n;
-    let denom = 1.0 + z * z / n;
-    let centre = (p + z * z / (2.0 * n)) / denom;
-    let half = z * (p * (1.0 - p) / n + z * z / (4.0 * n * n)).sqrt() / denom;
-    ((centre - half).max(0.0), (centre + half).min(1.0))
-}
-
-/// `"4 of 263: 1.5% (0.6–3.9%)"`, the bracket being the 95% Wilson interval.
-fn rate(k: usize, n: usize) -> String {
-    if n == 0 {
-        return "no cases".into();
-    }
-    let (lo, hi) = wilson(k, n);
-    format!(
-        "{k} of {n}: {:.1}% ({:.1}–{:.1}%)",
-        100.0 * k as f64 / n as f64,
-        100.0 * lo,
-        100.0 * hi
-    )
 }
 
 fn results_markdown(sets: &[(Dataset, Outcome)]) -> String {

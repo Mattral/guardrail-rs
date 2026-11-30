@@ -9,7 +9,8 @@ guardrail-rs is an experimental reverse proxy, not a verified security
 control. "In scope" below means a threat the project has mitigations for, not
 that those mitigations are effective. Prompt-injection detection is measured
 on public labelled data (see [`eval/`](../eval/README.md)), and the pattern
-rules catch few of those attacks; PII detection is not measured yet.
+rules catch few of those attacks. PII redaction is measured the same way
+([`eval/RESULTS-pii.md`](../eval/RESULTS-pii.md)).
 Stages also fail open by default (see
 [Fail-open by default](#fail-open-by-default-pipelineon_error--allow)).
 
@@ -80,8 +81,14 @@ provider, creating a data-governance and compliance risk.
 
 **Residual risk:**
 
-- Regex-only approach cannot detect names, addresses, or organization names
-  (NER-based detection is planned via `onnx-pii` feature).
+- Regex-only approach cannot detect names, addresses, or organization names.
+  The `onnx-pii` Cargo feature is reserved for NER-based detection but is
+  not implemented and has no effect.
+- Measured on a labelled dataset
+  ([`eval/RESULTS-pii.md`](../eval/RESULTS-pii.md)): international phone
+  formats (44% removed) and API keys without a known prefix such as `sk-`
+  (2%) mostly get through, and the IP-address pattern also replaces clock
+  times such as `18:22:45`.
 - Response redaction is off by default.
 - Responses that response redaction can't inspect (body not valid JSON,
   content type other than JSON or SSE) are forwarded unredacted. They are

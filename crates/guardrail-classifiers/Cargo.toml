@@ -16,7 +16,8 @@ readme             = "../../README.md"
 default = []
 # Enable ONNX-backed classifiers (requires ort + tokenizers)
 onnx = ["dep:ort", "dep:tokenizers"]
-# Enable ONNX-based NER PII detection
+# Reserved for ONNX-based NER PII detection; not implemented, so currently
+# the same as `onnx`.
 onnx-pii = ["onnx"]
 # Enable CUDA GPU acceleration (implies onnx)
 onnx-cuda = ["onnx", "ort/cuda"]
