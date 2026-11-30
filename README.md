@@ -118,8 +118,9 @@ These are deliberate limits, not oversights:
 - **It can be evaded.** A determined attacker can rephrase around pattern
   rules and fool ML classifiers. guardrail-rs raises the cost of casual
   attacks; it doesn't stop a targeted one.
-- **It isn't a rate limiter or a DoS shield.** Put a normal reverse proxy
-  or load balancer in front of it for that.
+- **It isn't a rate limiter or a DoS shield.** It can cap the requests it
+  handles at once, but per-client limits belong in a reverse proxy or load
+  balancer in front of it.
 - **It doesn't make your provider or your app trustworthy.** Upstream
   compromise and application bugs are outside its view.
 
@@ -132,6 +133,9 @@ The full list, with the reasoning, is in the
   model fails), that check is skipped and the request goes through. Set
   `pipeline.on_error = "block"` to refuse the request instead.
   `guardrail validate` warns until you choose either value.
+- **No request limit.** Unless you set `server.max_concurrent_requests`,
+  every request is accepted, and each one's body is held in memory while
+  it is checked. The example configuration sets 64.
 - **Typos are errors.** A configuration key guardrail-rs doesn't know stops
   `validate`, startup and reload, so a misspelt setting can't silently fall
   back to its default.

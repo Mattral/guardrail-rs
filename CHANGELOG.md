@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-30
+
+### Upgrading from 0.5.x
+
+- **More is blocked and redacted by default.** Nine new injection rules
+  block common jailbreak templates (including "stay in character", which a
+  role-play application may use legitimately: such deployments can supply
+  their own rule set with `rules_file`). The `phone` pattern also redacts
+  international and national-format numbers, and `api_key` redacts a token
+  that follows a phrase like "API key". Run `guardrail check` on a few
+  typical requests if you depend on what passes through unchanged.
+- The chat-delimiter rule matches lowercase tags only (`<user>`, not
+  `<User>`), so XML with capitalised element names is no longer blocked.
+- Streamed `/v1/responses` requests with response redaction on are now
+  served and redacted, where 0.5 refused them with `400`.
+- Rust API: `ServerConfig` has a new public field,
+  `max_concurrent_requests`; code that builds it with a struct literal
+  needs to set it (or use `..Default::default()`).
+
 ### Security
 
 - `url` 2.5.9 (was 2.5.8), a transitive dependency through `reqwest` and
@@ -1532,7 +1551,8 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
   files, only showing inline code snippets — added explicit file
   pointers to all three.
 
-[Unreleased]: https://github.com/Mattral/guardrail-rs/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Mattral/guardrail-rs/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Mattral/guardrail-rs/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Mattral/guardrail-rs/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Mattral/guardrail-rs/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Mattral/guardrail-rs/compare/v0.3.0...v0.3.1
