@@ -229,12 +229,14 @@ CPU; see [`benchmarks.md`](benchmarks.md#onnx-classifiers-measured-and-far-over-
 They score at most `max_windows` windows of 512 tokens (16 by default) and
 block longer input with `input_too_long_for_classifier` unless
 `on_oversize = "allow"`. These are basic limits: guardrail-rs is not designed to defend against
-volumetric DoS, and there is no per-client rate limiting and no limit on
-concurrent requests. Each request's body is held in memory while it is
-scanned, so memory grows with the number of requests in flight: 32 at once
-with 10 MiB bodies raised it by about 1.5 GB with the default stages. A
-reverse proxy or WAF in front of guardrail-rs is recommended in public
-deployments; a built-in limit is on the [roadmap](roadmap.md).
+volumetric DoS, and there is no per-client rate limiting. Each request's
+body is held in memory while it is scanned, so memory grows with the number
+of requests in flight: 32 at once with 10 MiB bodies raised it by about
+1.5 GB with the default stages. `server.max_concurrent_requests` caps the
+requests in flight (off by default): over it, a request gets `503` with
+`Retry-After` before its body is read. A reverse proxy or WAF in front of
+guardrail-rs is still recommended in public deployments, for per-client
+limits.
 
 #### Long input to the ONNX stages
 
@@ -365,9 +367,11 @@ about 0.45 GB for 8 of these, 0.9 GB for 16 and 1.5 GB for 32.
 
 For a deployment that accepts traffic it doesn't trust:
 
-1. **Limit requests in front of the proxy.** A per-client limit on
-   concurrent requests or request rate at the reverse proxy is what keeps
-   one client from holding the pool. A request size limit there, or a
+1. **Limit requests in the proxy and in front of it.**
+   `server.max_concurrent_requests` caps the requests in flight, and with
+   them the ML queues and body memory. A per-client limit on concurrent
+   requests or request rate at a reverse proxy is what keeps one client
+   from taking all of those places. A request size limit there, or a
    lower `server.max_body_size_bytes`, caps what one request can carry; a
    body also includes the conversation history and JSON, so it is a coarse
    bound.

@@ -20,6 +20,7 @@ configuration in place.
 | `max_body_size_bytes` | integer | `10485760` (10 MiB) | Maximum accepted client request body size. Larger bodies receive `413 Payload Too Large`. Requests with images or documents inline (base64) need room for them. Enforced while reading: the proxy stops reading at the limit, and rejects a `Content-Length` over it without reading at all. |
 
 | `passthrough_paths` | array of strings | `["GET /v1/models", "GET /v1/models/*"]` | Routes forwarded upstream **without scanning**, as `"METHOD /path"`; a path ending in `/*` also matches everything under it. Their responses still go through response redaction. Only list routes whose request bodies don't need checking. |
+| `max_concurrent_requests` | integer | `0` (no limit) | Most scanned and passthrough requests handled at once (`/healthz` and `/metrics` don't count). Over the limit, a request is answered `503` with code `overloaded` and `Retry-After: 1` before its body is read, so the limit also bounds the memory held by request bodies (up to this many times `max_body_size_bytes`). A request holds its place until its response starts. Counted in `guardrail_overload_rejections_total{limit="proxy"}`. Read once at startup; a SIGHUP reload doesn't change it. |
 
 `server.host` and `server.port` are combined into a socket address via
 `ServerConfig::listen_addr()` (`"<host>:<port>"`).

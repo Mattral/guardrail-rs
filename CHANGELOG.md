@@ -38,6 +38,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `server.max_concurrent_requests`: the most scanned and passthrough
+  requests handled at once. Over it, a request gets `503` with code
+  `overloaded` and `Retry-After: 1` before its body is read, counted in
+  `guardrail_overload_rejections_total{limit}`. `0`, the default, means no
+  limit, so existing configurations behave as before;
+  `guardrail.example.toml` sets 64.
 - PII evaluation (`crates/guardrail-test-suite/tests/pii_eval.rs`) on
   nvidia/Nemotron-PII (CC-BY-4.0): a committed 1,000-record sample from the
   test split, compared with `eval/pii-baseline.json` in CI, and the full
