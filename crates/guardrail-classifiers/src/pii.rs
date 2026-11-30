@@ -89,6 +89,46 @@ struct PatternEntry {
 /// Validates a digit string using the Luhn algorithm.
 ///
 /// Returns `true` if the number passes the Luhn check.
+/// Whether a match of `entity`'s pattern is redacted. The patterns alone
+/// over-match in a few known ways, filtered here: card numbers must pass the
+/// Luhn check (when enabled), clock times are not IP addresses, and phone
+/// matches must be plausible numbers.
+fn keep_match(entity: &PiiEntityType, matched: &str, validate_luhn: bool) -> bool {
+    match entity {
+        PiiEntityType::CreditCard if validate_luhn => luhn_valid(matched),
+        PiiEntityType::IpAddress => !is_clock_time(matched),
+        PiiEntityType::Phone => phone_match_is_plausible(matched),
+        _ => true,
+    }
+}
+
+/// Whether a phone-pattern match is kept. The international and national
+/// alternatives (starting with `+` or `0`) need 9 to 15 digits, the range of
+/// real numbers with their prefixes; and an SSN-shaped value
+/// (`123-45-6789`) is left for the SSN pattern.
+fn phone_match_is_plausible(s: &str) -> bool {
+    let digits = s.bytes().filter(u8::is_ascii_digit).count();
+    if (s.starts_with('+') || s.starts_with('0')) && !(9..=15).contains(&digits) {
+        return false;
+    }
+    let groups: Vec<&str> = s.split('-').collect();
+    let ssn_shaped = groups.len() == 3
+        && groups.iter().map(|g| g.len()).eq([3, 2, 4])
+        && s.bytes().all(|b| b == b'-' || b.is_ascii_digit());
+    !ssn_shaped
+}
+
+/// A clock time such as `18:22:45`: three groups of one or two decimal
+/// digits. The IPv6 part of the IP-address pattern would otherwise match it,
+/// and no IPv6 address is written that way.
+fn is_clock_time(s: &str) -> bool {
+    let groups: Vec<&str> = s.split(':').collect();
+    groups.len() == 3
+        && groups
+            .iter()
+            .all(|g| (1..=2).contains(&g.len()) && g.bytes().all(|b| b.is_ascii_digit()))
+}
+
 fn luhn_valid(digits: &str) -> bool {
     let digits: Vec<u32> = digits
         .chars()
@@ -336,17 +376,12 @@ impl PiiRedactor {
                 continue;
             }
 
-            let check_luhn = entry.entity_type == PiiEntityType::CreditCard && self.validate_luhn;
             let mut out = String::new();
             let mut last = 0;
             let mut changed = false;
             for m in entry.regex.find_iter(&text) {
-                if check_luhn {
-                    let digits_only: String =
-                        m.as_str().chars().filter(|c| c.is_ascii_digit()).collect();
-                    if !luhn_valid(&digits_only) {
-                        continue;
-                    }
+                if !keep_match(&entry.entity_type, m.as_str(), self.validate_luhn) {
+                    continue;
                 }
                 records.push(RedactionRecord {
                     entity_type: entry.entity_type.clone(),
@@ -532,8 +567,18 @@ fn entity_pattern(entity: &PiiEntityType) -> &'static str {
     match entity {
         PiiEntityType::Email => r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}",
         PiiEntityType::Phone => {
-            // Matches: +1-555-867-5309, (555) 867-5309, 555.867.5309, 5558675309
-            r"(?:\+?1[\s\-.]?)?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}"
+            // Three alternatives; at each position the first that matches
+            // wins, so a North American number is never lost to a longer
+            // international match that the digit check then drops:
+            // - North American: +1-555-867-5309, (555) 867-5309,
+            //   555.867.5309, 5558675309;
+            // - international, with a country code: +7 495 728-5438,
+            //   +962 79 856 4321, +33 3 21 45 72 89;
+            // - national with a trunk 0 and separators: 0161 457 8932,
+            //   02-627-4865, 031 234 789.
+            // The last two are kept only with 9 to 15 digits, and never in
+            // SSN shape (`phone_match_is_plausible`).
+            r"(?:\+?1[\s\-.]?)?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}|\+[0-9]{1,3}(?:[ .\-]?\(?[0-9]{1,5}\)?){2,6}|(?-u:\b)0[0-9]{1,4}(?:[ .\-][0-9]{2,4}){1,3}(?-u:\b)"
         }
         PiiEntityType::CreditCard => {
             // Matches 13–19 digit sequences with optional spaces/hyphens
@@ -560,6 +605,48 @@ mod tests {
     use super::*;
     use guardrail_core::test_helpers::{clean_request, pii_request};
     use rstest::rstest;
+
+    #[rstest]
+    #[case("Call +7 495 728-5438 now", "Call [PHONE] now")]
+    #[case("Mobile: +962 79 856 4321.", "Mobile: [PHONE].")]
+    #[case("Tel +33 3 21 45 72 89", "Tel [PHONE]")]
+    #[case("Ring 0161 457 8932 please", "Ring [PHONE] please")]
+    #[case("Office 02-627-4865", "Office [PHONE]")]
+    #[case("Call (555) 867-5309", "Call [PHONE]")]
+    fn test_phone_formats_redacted(#[case] text: &str, #[case] expected: &str) {
+        let r = PiiRedactor::new(vec![PiiEntityType::Phone], true).unwrap();
+        assert_eq!(r.redact_text(text), expected);
+    }
+
+    #[rstest]
+    #[case("SSN 091-80-7474 on file")]
+    #[case("Version 0.12.3 released")]
+    #[case("Invoice 02-03-2024")]
+    #[case("Score +3 4 5")]
+    #[case("Line one 00\n2023-07-15")]
+    fn test_phone_pattern_leaves_non_phones(#[case] text: &str) {
+        let r = PiiRedactor::new(vec![PiiEntityType::Phone], true).unwrap();
+        assert_eq!(r.redact_text(text), text);
+    }
+
+    #[rstest]
+    #[case("Meeting at 18:22:45 today")]
+    #[case("Logged 9:05:33 UTC")]
+    #[case("Window 00:00:00 to 23:59:59")]
+    fn test_clock_times_are_not_ip_addresses(#[case] text: &str) {
+        let r = PiiRedactor::new(vec![PiiEntityType::IpAddress], true).unwrap();
+        assert_eq!(r.redact_text(text), text);
+    }
+
+    #[rstest]
+    #[case("Peer 2001:db8:85a3::8a2e:370:7334 connected")]
+    #[case("Address fe80:0:0:0:200:f8ff:fe21:67cf")]
+    #[case("Short form 2a02:4d60:1031 seen")]
+    #[case("Host 192.168.1.10 replied")]
+    fn test_ip_addresses_still_redacted(#[case] text: &str) {
+        let r = PiiRedactor::new(vec![PiiEntityType::IpAddress], true).unwrap();
+        assert!(r.redact_text(text).contains("[IP_ADDRESS]"), "{text}");
+    }
 
     #[test]
     fn test_default_redactor_compiles() {
@@ -866,7 +953,7 @@ mod tests {
             (PiiEntityType::CreditCard, r"\b(?:\d[ \-]?){13,19}\b"),
             (
                 PiiEntityType::Phone,
-                r"(?:\+?1[\s\-.]?)?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}",
+                r"(?:\+?1[\s\-.]?)?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}|\+\d{1,3}(?:[ .\-]?\(?\d{1,5}\)?){2,6}|\b0\d{1,4}(?:[ .\-]\d{2,4}){1,3}\b",
             ),
             (PiiEntityType::Ssn, r"\b\d{3}[-\s]\d{2}[-\s]\d{4}\b"),
             (
@@ -957,38 +1044,28 @@ mod tests {
         let mut result = Cow::Borrowed(input);
         let mut records = Vec::new();
         for entry in &r.patterns {
-            let check_luhn = entry.entity_type == PiiEntityType::CreditCard && r.validate_luhn;
+            let keep = |m: &str| keep_match(&entry.entity_type, m, r.validate_luhn);
             for m in entry.regex.find_iter(&result) {
-                if check_luhn {
-                    let d: String = m.as_str().chars().filter(|c| c.is_ascii_digit()).collect();
-                    if !luhn_valid(&d) {
-                        continue;
-                    }
-                }
-                records.push(RedactionRecord {
-                    entity_type: entry.entity_type.clone(),
-                    offset: m.start(),
-                    length: m.len(),
-                });
-            }
-            if check_luhn {
-                let replaced = entry
-                    .regex
-                    .replace_all(&result, |caps: &regex::Captures<'_>| {
-                        let matched = caps.get(0).map_or("", |m| m.as_str());
-                        let d: String = matched.chars().filter(|c| c.is_ascii_digit()).collect();
-                        if luhn_valid(&d) {
-                            entry.replacement.clone()
-                        } else {
-                            matched.to_string()
-                        }
+                if keep(m.as_str()) {
+                    records.push(RedactionRecord {
+                        entity_type: entry.entity_type.clone(),
+                        offset: m.start(),
+                        length: m.len(),
                     });
-                result = Cow::Owned(replaced.into_owned());
-            } else {
-                let replaced = entry.regex.replace_all(&result, entry.replacement.as_str());
-                if let Cow::Owned(s) = replaced {
-                    result = Cow::Owned(s);
                 }
+            }
+            let replaced = entry
+                .regex
+                .replace_all(&result, |caps: &regex::Captures<'_>| {
+                    let matched = caps.get(0).map_or("", |m| m.as_str());
+                    if keep(matched) {
+                        entry.replacement.clone()
+                    } else {
+                        matched.to_string()
+                    }
+                });
+            if let Cow::Owned(s) = replaced {
+                result = Cow::Owned(s);
             }
         }
         (result.into_owned(), records)
