@@ -276,6 +276,14 @@ mod tests {
     }
 
     const FRAGMENTS: &[&str] = &[
+        "+7 495 728-5438",
+        "0161 457 8932",
+        "02-627-4865",
+        "18:22:45",
+        "API key J7mZxP2kR9lBqN0tW4vC5eSfY8zU1aVd",
+        "api_key=d2a8f1b4-1c3e-479b-8e4d-2f6a1b9c3d5e",
+        "the API key ",
+        "J7mZxP2kR9lBqN0tW4vC5eSfY8zU1aVd",
         "user@example.com",
         "a@b.co",
         "4111111111111111",

@@ -89,13 +89,51 @@ struct PatternEntry {
 /// Validates a digit string using the Luhn algorithm.
 ///
 /// Returns `true` if the number passes the Luhn check.
+/// The parts of `text` that `entry` redacts: each match, or for a pattern
+/// with a capture group, the group where it took part (an API key after a
+/// phrase naming it), filtered by [`keep_match`].
+fn redaction_targets<'t>(
+    entry: &PatternEntry,
+    text: &'t str,
+    validate_luhn: bool,
+) -> Vec<regex::Match<'t>> {
+    let keep = |m: &regex::Match<'_>, group: bool| {
+        keep_match(&entry.entity_type, m.as_str(), validate_luhn, group)
+    };
+    if entry.regex.captures_len() == 1 {
+        return entry
+            .regex
+            .find_iter(text)
+            .filter(|m| keep(m, false))
+            .collect();
+    }
+    entry
+        .regex
+        .captures_iter(text)
+        .filter_map(|caps| match caps.get(1) {
+            Some(m) => keep(&m, true).then_some(m),
+            None => caps.get(0).filter(|m| keep(m, false)),
+        })
+        .collect()
+}
+
 /// Whether a match of `entity`'s pattern is redacted. The patterns alone
 /// over-match in a few known ways, filtered here: card numbers must pass the
-/// Luhn check (when enabled), clock times are not IP addresses, and phone
-/// matches must be plausible numbers.
-fn keep_match(entity: &PiiEntityType, matched: &str, validate_luhn: bool) -> bool {
+/// Luhn check (when enabled), clock times are not IP addresses, phone
+/// matches must be plausible numbers, and a token after a phrase naming a
+/// key must mix letters and digits.
+fn keep_match(
+    entity: &PiiEntityType,
+    matched: &str,
+    validate_luhn: bool,
+    after_key_phrase: bool,
+) -> bool {
     match entity {
         PiiEntityType::CreditCard if validate_luhn => luhn_valid(matched),
+        PiiEntityType::ApiKey if after_key_phrase => {
+            matched.bytes().any(|b| b.is_ascii_digit())
+                && matched.bytes().any(|b| b.is_ascii_alphabetic())
+        }
         PiiEntityType::IpAddress => !is_clock_time(matched),
         PiiEntityType::Phone => phone_match_is_plausible(matched),
         _ => true,
@@ -379,10 +417,7 @@ impl PiiRedactor {
             let mut out = String::new();
             let mut last = 0;
             let mut changed = false;
-            for m in entry.regex.find_iter(&text) {
-                if !keep_match(&entry.entity_type, m.as_str(), self.validate_luhn) {
-                    continue;
-                }
+            for m in redaction_targets(entry, &text, self.validate_luhn) {
                 records.push(RedactionRecord {
                     entity_type: entry.entity_type.clone(),
                     offset: m.start(),
@@ -590,9 +625,15 @@ fn entity_pattern(entity: &PiiEntityType) -> &'static str {
             r"(?-u:\b)(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(?-u:\b)|(?-u:\b)(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}(?-u:\b)"
         }
         PiiEntityType::ApiKey => {
-            // OpenAI sk-..., Anthropic sk-ant-..., GitHub ghp_/gho_/ghs_, Bearer tokens
-            // Relax GH token length to a reasonable range to match common examples
-            r"(?:sk-[a-zA-Z0-9\-_]{20,}|sk-ant-[a-zA-Z0-9\-_]{20,}|ghp_[a-zA-Z0-9]{30,40}|gho_[a-zA-Z0-9]{30,40}|ghs_[a-zA-Z0-9]{30,40}|Bearer\s+[a-zA-Z0-9\-._~+/]{20,})"
+            // Two kinds of match:
+            // - a key with a known prefix, replaced whole: OpenAI sk-...,
+            //   Anthropic sk-ant-..., GitHub ghp_/gho_/ghs_, Bearer tokens;
+            // - any token of 16+ characters right after a phrase naming a
+            //   key or secret ("API key", "api_key=", "access token:",
+            //   "client secret is"). Only the token (capture group 1) is
+            //   replaced, and only if it mixes letters and digits
+            //   (`keep_match`), so ordinary words after the phrase are left.
+            r#"(?:sk-[a-zA-Z0-9\-_]{20,}|sk-ant-[a-zA-Z0-9\-_]{20,}|ghp_[a-zA-Z0-9]{30,40}|gho_[a-zA-Z0-9]{30,40}|ghs_[a-zA-Z0-9]{30,40}|Bearer\s+[a-zA-Z0-9\-._~+/]{20,})|(?i:api[ _\-]?keys?|access[ _\-]?tokens?|auth(?:entication)?[ _\-]?tokens?|secret[ _\-]?keys?|client[ _\-]?secrets?)(?:\s+(?:is|was|=|:))?\s*[:=]?\s*["'`(]?([A-Za-z0-9][A-Za-z0-9_\-.]{15,})"#
         }
         PiiEntityType::AwsKey => r"(?-u:\b)AKIA[A-Z0-9]{16}(?-u:\b)",
     }
@@ -616,6 +657,32 @@ mod tests {
     fn test_phone_formats_redacted(#[case] text: &str, #[case] expected: &str) {
         let r = PiiRedactor::new(vec![PiiEntityType::Phone], true).unwrap();
         assert_eq!(r.redact_text(text), expected);
+    }
+
+    #[rstest]
+    #[case(
+        "The API key J7mZxP2kR9lBqN0tW4vC5eSfY8zU1aVd is active",
+        "The API key [API_KEY] is active"
+    )]
+    #[case("api_key=d2a8f1b4-1c3e-479b-8e4d-2f6a1b9c3d5e", "api_key=[API_KEY]")]
+    #[case("API Key: K2pXw9mEbT7vQ1sLrA8zF4nG5tJ3L7", "API Key: [API_KEY]")]
+    #[case(
+        "client secret is \"x8ZmW2LpVdR3yGhV6jKbYsXn\"",
+        "client secret is \"[API_KEY]\""
+    )]
+    #[case("Use sk-abcdefghijklmnopqrstuvwxyz now", "Use [API_KEY] now")]
+    fn test_api_keys_redacted(#[case] text: &str, #[case] expected: &str) {
+        let r = PiiRedactor::new(vec![PiiEntityType::ApiKey], true).unwrap();
+        assert_eq!(r.redact_text(text), expected);
+    }
+
+    #[rstest]
+    #[case("Rotate the API key documentation regularly")]
+    #[case("The access token expiration policy is strict")]
+    #[case("api key management best practices")]
+    fn test_key_phrases_without_a_key_are_left(#[case] text: &str) {
+        let r = PiiRedactor::new(vec![PiiEntityType::ApiKey], true).unwrap();
+        assert_eq!(r.redact_text(text), text);
     }
 
     #[rstest]
@@ -962,7 +1029,7 @@ mod tests {
             ),
             (
                 PiiEntityType::ApiKey,
-                r"(?:sk-[a-zA-Z0-9\-_]{20,}|sk-ant-[a-zA-Z0-9\-_]{20,}|ghp_[a-zA-Z0-9]{30,40}|gho_[a-zA-Z0-9]{30,40}|ghs_[a-zA-Z0-9]{30,40}|Bearer\s+[a-zA-Z0-9\-._~+/]{20,})",
+                r#"(?:sk-[a-zA-Z0-9\-_]{20,}|sk-ant-[a-zA-Z0-9\-_]{20,}|ghp_[a-zA-Z0-9]{30,40}|gho_[a-zA-Z0-9]{30,40}|ghs_[a-zA-Z0-9]{30,40}|Bearer\s+[a-zA-Z0-9\-._~+/]{20,})|(?i:api[ _\-]?keys?|access[ _\-]?tokens?|auth(?:entication)?[ _\-]?tokens?|secret[ _\-]?keys?|client[ _\-]?secrets?)(?:\s+(?:is|was|=|:))?\s*[:=]?\s*["'`(]?([A-Za-z0-9][A-Za-z0-9_\-.]{15,})"#,
             ),
             (PiiEntityType::AwsKey, r"\bAKIA[A-Z0-9]{16}\b"),
         ]
@@ -1010,6 +1077,14 @@ mod tests {
         "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
         "Bearer abcdefghijklmnopqrstuvwxyz",
         "AKIAABCDEFGHIJKLMNOP",
+        "+7 495 728-5438",
+        "0161 457 8932",
+        "02-627-4865",
+        "18:22:45",
+        "API key J7mZxP2kR9lBqN0tW4vC5eSfY8zU1aVd",
+        "api_key=d2a8f1b4-1c3e-479b-8e4d-2f6a1b9c3d5e",
+        "the API key ",
+        "J7mZxP2kR9lBqN0tW4vC5eSfY8zU1aVd",
         " ",
         "-",
         ".",
@@ -1041,34 +1116,25 @@ mod tests {
     /// The original implementation (before the single-pass rewrite): for
     /// each pattern, `find_iter` for records, then `replace_all` for text.
     fn reference_redact(r: &PiiRedactor, input: &str) -> (String, Vec<RedactionRecord>) {
-        let mut result = Cow::Borrowed(input);
+        let mut result = input.to_string();
         let mut records = Vec::new();
         for entry in &r.patterns {
-            let keep = |m: &str| keep_match(&entry.entity_type, m, r.validate_luhn);
-            for m in entry.regex.find_iter(&result) {
-                if keep(m.as_str()) {
-                    records.push(RedactionRecord {
-                        entity_type: entry.entity_type.clone(),
-                        offset: m.start(),
-                        length: m.len(),
-                    });
-                }
-            }
-            let replaced = entry
-                .regex
-                .replace_all(&result, |caps: &regex::Captures<'_>| {
-                    let matched = caps.get(0).map_or("", |m| m.as_str());
-                    if keep(matched) {
-                        entry.replacement.clone()
-                    } else {
-                        matched.to_string()
-                    }
+            let targets: Vec<(usize, usize)> = redaction_targets(entry, &result, r.validate_luhn)
+                .iter()
+                .map(|m| (m.start(), m.end()))
+                .collect();
+            for &(start, end) in &targets {
+                records.push(RedactionRecord {
+                    entity_type: entry.entity_type.clone(),
+                    offset: start,
+                    length: end - start,
                 });
-            if let Cow::Owned(s) = replaced {
-                result = Cow::Owned(s);
+            }
+            for &(start, end) in targets.iter().rev() {
+                result.replace_range(start..end, &entry.replacement);
             }
         }
-        (result.into_owned(), records)
+        (result, records)
     }
 
     #[test]
