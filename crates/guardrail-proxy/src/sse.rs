@@ -8,6 +8,13 @@
 //! |----------|----------------------|----------------------|
 //! | OpenAI-compatible | `choices[].delta.content` | that choice's `finish_reason`, or `data: [DONE]` |
 //! | Anthropic | `content_block_delta` → `delta.text` (`text_delta`) | that block's `content_block_stop` |
+//! | OpenAI Responses | `response.output_text.delta` → `delta` | that part's `response.output_text.done` |
+//!
+//! The Responses API also repeats the full text in later events
+//! (`response.output_text.done`, `response.content_part.done`,
+//! `response.output_item.done`, and the response in `response.completed`,
+//! `response.incomplete` or `response.failed`); those copies are redacted
+//! whole.
 //!
 //! Each choice / content block gets its own [`StreamingPiiRedactor`], so a
 //! value split across deltas (`"user@"`, `"example.com"`) is still caught.
@@ -35,12 +42,57 @@ pub struct SseRedactor {
     /// `id`/`model`/`created`/… from the last OpenAI chunk, copied into
     /// synthetic chunks so strict client parsers accept them.
     openai_meta: serde_json::Map<String, Value>,
+    /// Responses API: `item_id` and the last `sequence_number` seen for
+    /// each part, copied into synthetic delta events.
+    responses_meta: BTreeMap<u64, (Value, Value)>,
 }
 
 #[derive(Clone, Copy)]
 enum Format {
     OpenAi,
     Anthropic,
+    Responses,
+}
+
+/// Stream key for a Responses API text part.
+fn responses_key(value: &Value) -> Option<(u64, u64, u64)> {
+    let output = value["output_index"].as_u64()?;
+    let content = value["content_index"].as_u64()?;
+    Some((output << 32 | content, output, content))
+}
+
+/// Redact one complete text field in place. Returns whether it changed.
+fn redact_whole(redactor: &PiiRedactor, field: Option<&mut Value>) -> bool {
+    let Some(field) = field else {
+        return false;
+    };
+    let Some(text) = field.as_str() else {
+        return false;
+    };
+    match redactor.redact_response_text(text) {
+        Some((sanitized, _)) => {
+            *field = Value::String(sanitized);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Redact the `output_text` parts of Responses API `message` items in place.
+fn redact_output_items<'a>(
+    redactor: &PiiRedactor,
+    items: impl Iterator<Item = &'a mut Value>,
+) -> bool {
+    let mut changed = false;
+    for item in items.filter(|i| i["type"] == "message") {
+        let Some(parts) = item.get_mut("content").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for part in parts.iter_mut().filter(|p| p["type"] == "output_text") {
+            changed |= redact_whole(redactor, part.get_mut("text"));
+        }
+    }
+    changed
 }
 
 impl SseRedactor {
@@ -56,6 +108,16 @@ impl SseRedactor {
             redactions: 0,
             entity_types: Vec::new(),
             openai_meta: serde_json::Map::new(),
+            responses_meta: BTreeMap::new(),
+        }
+    }
+
+    /// A rewriter for streamed OpenAI Responses API (`/v1/responses`)
+    /// responses.
+    pub fn for_responses_api() -> Self {
+        Self {
+            format: Format::Responses,
+            ..Self::new(&Provider::OpenAI)
         }
     }
 
@@ -135,6 +197,7 @@ impl SseRedactor {
 
         let changed = match self.format {
             Format::OpenAi => self.rewrite_openai(redactor, &mut value),
+            Format::Responses => self.rewrite_responses(redactor, &mut value, out),
             Format::Anthropic => {
                 if value["type"] == "content_block_stop" {
                     if let Some(index) = value["index"].as_u64() {
@@ -216,6 +279,64 @@ impl SseRedactor {
         true
     }
 
+    /// Returns whether `value` was modified. Flushes a part's held-back text
+    /// into `out`, as a synthetic delta, before that part's `done` event.
+    fn rewrite_responses(
+        &mut self,
+        redactor: &PiiRedactor,
+        value: &mut Value,
+        out: &mut Vec<u8>,
+    ) -> bool {
+        let kind = value["type"].as_str().unwrap_or_default().to_owned();
+        match kind.as_str() {
+            "response.output_text.delta" => {
+                let (Some((key, _, _)), Some(incoming)) =
+                    (responses_key(value), value["delta"].as_str())
+                else {
+                    return false;
+                };
+                let incoming = incoming.to_owned();
+                self.responses_meta.insert(
+                    key,
+                    (value["item_id"].clone(), value["sequence_number"].clone()),
+                );
+                let text = self
+                    .streams
+                    .entry(key)
+                    .or_default()
+                    .push(redactor, &incoming);
+                if text == incoming {
+                    return false;
+                }
+                value["delta"] = Value::String(text);
+                true
+            }
+            "response.output_text.done" => {
+                if let Some((key, _, _)) = responses_key(value) {
+                    if let Some(meta) = self.responses_meta.get_mut(&key) {
+                        meta.1 = value["sequence_number"].clone();
+                    }
+                    self.flush_into(redactor, key, out);
+                }
+                redact_whole(redactor, value.get_mut("text"))
+            }
+            "response.content_part.done" => {
+                let part = &mut value["part"];
+                part["type"] == "output_text" && redact_whole(redactor, part.get_mut("text"))
+            }
+            "response.output_item.done" => {
+                redact_output_items(redactor, std::iter::once(&mut value["item"]))
+            }
+            "response.completed" | "response.incomplete" | "response.failed" => {
+                match value["response"]["output"].as_array_mut() {
+                    Some(items) => redact_output_items(redactor, items.iter_mut()),
+                    None => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
     /// Emit whatever stream `index` still holds as a synthetic delta event.
     fn flush_into(&mut self, redactor: &PiiRedactor, index: u64, out: &mut Vec<u8>) {
         let Some(stream) = self.streams.get_mut(&index) else {
@@ -245,6 +366,22 @@ impl SseRedactor {
                     "delta": { "type": "text_delta", "text": text },
                 }),
             ),
+            Format::Responses => {
+                let (item_id, sequence_number) =
+                    self.responses_meta.get(&index).cloned().unwrap_or_default();
+                (
+                    vec!["event: response.output_text.delta"],
+                    json!({
+                        "type": "response.output_text.delta",
+                        "item_id": item_id,
+                        "output_index": index >> 32,
+                        "content_index": index & 0xffff_ffff,
+                        "delta": text,
+                        "logprobs": [],
+                        "sequence_number": sequence_number,
+                    }),
+                )
+            }
         };
         write_event(&other, &value, b"\n\n", out);
     }
@@ -399,6 +536,149 @@ mod tests {
         assert!(!raw.contains("a@x.co") && !raw.contains("b@y.co"), "{raw}");
         assert_eq!(raw.matches("[EMAIL]").count(), 2, "{raw}");
         assert_eq!(sse.redactions(), 2);
+    }
+
+    /// A Responses API stream for one message part whose text is `pieces`
+    /// joined, with the events the API sends after the deltas.
+    fn responses_stream(pieces: &[&str]) -> String {
+        let event = |name: &str, data: Value| format!("event: {name}\ndata: {data}\n\n");
+        let full: String = pieces.concat();
+        let mut seq = 0;
+        let mut next = || {
+            seq += 1;
+            seq
+        };
+        let mut s = event(
+            "response.created",
+            json!({"type": "response.created", "sequence_number": next(), "response": {"id": "resp_1", "output": []}}),
+        );
+        for piece in pieces {
+            s += &event(
+                "response.output_text.delta",
+                json!({"type": "response.output_text.delta", "item_id": "msg_1", "output_index": 0,
+                       "content_index": 0, "delta": piece, "logprobs": [], "sequence_number": next()}),
+            );
+        }
+        s += &event(
+            "response.output_text.done",
+            json!({"type": "response.output_text.done", "item_id": "msg_1", "output_index": 0,
+                   "content_index": 0, "text": full, "logprobs": [], "sequence_number": next()}),
+        );
+        s += &event(
+            "response.content_part.done",
+            json!({"type": "response.content_part.done", "item_id": "msg_1", "output_index": 0,
+                   "content_index": 0, "part": {"type": "output_text", "text": full, "annotations": []},
+                   "sequence_number": next()}),
+        );
+        let item = json!({"id": "msg_1", "type": "message", "role": "assistant",
+                          "content": [{"type": "output_text", "text": full, "annotations": []}]});
+        s += &event(
+            "response.output_item.done",
+            json!({"type": "response.output_item.done", "output_index": 0, "item": item, "sequence_number": next()}),
+        );
+        s += &event(
+            "response.completed",
+            json!({"type": "response.completed", "sequence_number": next(),
+                   "response": {"id": "resp_1", "status": "completed", "output": [item]}}),
+        );
+        s
+    }
+
+    /// Run a Responses stream through in `chunk`-byte pieces. Returns the raw
+    /// output and the parsed events in order.
+    fn run_responses(stream: &str, chunk: usize) -> (String, Vec<Value>) {
+        let r = PiiRedactor::default();
+        let mut sse = SseRedactor::for_responses_api();
+        let mut out = Vec::new();
+        for piece in stream.as_bytes().chunks(chunk.max(1)) {
+            out.extend(sse.push(&r, piece));
+        }
+        out.extend(sse.finish(&r));
+        let raw = String::from_utf8(out).unwrap();
+        let events = raw
+            .split("\n\n")
+            .filter_map(|e| e.lines().find_map(|l| l.strip_prefix("data: ")))
+            .map(|d| serde_json::from_str(d).unwrap())
+            .collect();
+        (raw, events)
+    }
+
+    #[test]
+    fn responses_text_is_redacted_in_deltas_and_in_every_full_copy_for_any_byte_split() {
+        let stream =
+            responses_stream(&["Write to ", "jane.doe@", "example", ".com and I'll reply."]);
+        let expected = "Write to [EMAIL] and I'll reply.";
+        for chunk in 1..=stream.len() {
+            let (raw, events) = run_responses(&stream, chunk);
+            assert!(!raw.contains("jane.doe"), "chunk {chunk}: {raw}");
+
+            let deltas: String = events
+                .iter()
+                .filter(|e| e["type"] == "response.output_text.delta")
+                .filter_map(|e| e["delta"].as_str())
+                .collect();
+            assert_eq!(deltas, expected, "chunk {chunk}");
+
+            let kinds: Vec<&str> = events.iter().filter_map(|e| e["type"].as_str()).collect();
+            let done = kinds
+                .iter()
+                .position(|k| *k == "response.output_text.done")
+                .unwrap();
+            assert!(
+                kinds[..done]
+                    .iter()
+                    .rposition(|k| *k == "response.output_text.delta")
+                    .is_some(),
+                "chunk {chunk}: held-back text must be released before the done event"
+            );
+            let event = |kind: &str| events.iter().find(|e| e["type"] == kind).unwrap();
+            assert_eq!(event("response.output_text.done")["text"], expected);
+            assert_eq!(
+                event("response.content_part.done")["part"]["text"],
+                expected
+            );
+            assert_eq!(
+                event("response.output_item.done")["item"]["content"][0]["text"],
+                expected
+            );
+            assert_eq!(
+                event("response.completed")["response"]["output"][0]["content"][0]["text"],
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn responses_synthetic_delta_carries_the_fields_clients_expect() {
+        // The last delta ends mid-word, so its tail is held back until the
+        // done event and released as a synthetic delta.
+        let stream = responses_stream(&["Call me at +1 555", " 867 5309"]);
+        let (_, events) = run_responses(&stream, stream.len());
+        let deltas: Vec<&Value> = events
+            .iter()
+            .filter(|e| e["type"] == "response.output_text.delta")
+            .collect();
+        let last = deltas.last().unwrap();
+        let done = events
+            .iter()
+            .find(|e| e["type"] == "response.output_text.done")
+            .unwrap();
+        // Synthetic: it takes the done event's sequence number.
+        assert_eq!(last["sequence_number"], done["sequence_number"]);
+        assert_eq!(last["item_id"], "msg_1");
+        assert_eq!(last["output_index"], 0);
+        assert_eq!(last["content_index"], 0);
+        assert!(last["sequence_number"].is_u64());
+        assert_eq!(last["logprobs"], json!([]));
+        let text: String = deltas.iter().filter_map(|e| e["delta"].as_str()).collect();
+        assert_eq!(text, "Call me at [PHONE]");
+    }
+
+    #[test]
+    fn responses_events_without_text_pass_through_unchanged() {
+        let event = "event: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"sequence_number\":2}\n\n";
+        let (raw, _) = run_responses(event, event.len());
+        assert_eq!(raw, event);
     }
 
     #[test]

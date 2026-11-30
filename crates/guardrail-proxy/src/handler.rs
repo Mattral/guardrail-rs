@@ -304,7 +304,7 @@ async fn passthrough_request(state: Arc<AppState>, req: Request<Incoming>) -> Re
         std::time::Duration::from_secs(config.upstream.timeout_secs),
     )
     .await;
-    let response = relay_upstream(&state, result, &Provider::OpenAI, &request_id).await;
+    let response = relay_upstream(&state, result, &Provider::OpenAI, None, &request_id).await;
 
     state
         .metrics
@@ -375,20 +375,6 @@ async fn proxy_request(
             StatusCode::BAD_REQUEST,
             "streaming responses are disabled while response PII redaction is on \
              (stages.pii_redactor.streaming_responses = \"reject\"); send stream: false",
-            "streaming_not_allowed",
-        ));
-    }
-
-    // Streamed Responses API events aren't redacted yet: refuse rather than
-    // stream PII through.
-    if guardrail_req.stream
-        && route.api == translate::Api::Responses
-        && state.config.response_redactor().is_some()
-    {
-        return reply(error_response(
-            StatusCode::BAD_REQUEST,
-            "streamed /v1/responses responses can't be redacted yet; \
-             send stream: false while response PII redaction is on",
             "streaming_not_allowed",
         ));
     }
@@ -480,7 +466,14 @@ async fn proxy_request(
                         span.record("http.status_code", resp.status().as_u16());
                     }
                     drop(span);
-                    relay_upstream(&state, result, &final_req.provider, &request_id).await
+                    relay_upstream(
+                        &state,
+                        result,
+                        &final_req.provider,
+                        Some(route.api),
+                        &request_id,
+                    )
+                    .await
                 }
                 Err(e) => {
                     tracing::error!(error = %e, "could not write pipeline output back to the request");
@@ -539,6 +532,7 @@ async fn relay_upstream(
     state: &Arc<AppState>,
     result: Result<reqwest::Response, guardrail_core::GuardrailError>,
     provider: &Provider,
+    api: Option<translate::Api>,
     request_id: &str,
 ) -> Response<ProxyBody> {
     match result {
@@ -618,7 +612,11 @@ async fn relay_upstream(
                 redacting_sse_body(
                     state.clone(),
                     redactor,
-                    provider.clone(),
+                    if api == Some(translate::Api::Responses) {
+                        crate::sse::SseRedactor::for_responses_api()
+                    } else {
+                        crate::sse::SseRedactor::new(provider)
+                    },
                     request_id.to_string(),
                     upstream_resp,
                 )
@@ -683,7 +681,7 @@ fn passthrough_body(upstream: reqwest::Response) -> ProxyBody {
 fn redacting_sse_body(
     state: Arc<AppState>,
     redactor: Arc<Option<guardrail_classifiers::PiiRedactor>>,
-    provider: Provider,
+    sse: crate::sse::SseRedactor,
     request_id: String,
     upstream: reqwest::Response,
 ) -> ProxyBody {
@@ -698,7 +696,7 @@ fn redacting_sse_body(
 
     let ctx = Ctx {
         upstream: upstream.bytes_stream().boxed(),
-        sse: crate::sse::SseRedactor::new(&provider),
+        sse,
         redactor,
         state,
         request_id,
