@@ -1310,6 +1310,74 @@ async fn query_string_reaches_the_upstream() {
     handle.shutdown();
 }
 
+/// Streamed `/v1/responses` with response redaction on: PII is redacted in
+/// the text deltas (even split across them) and in the full-text copies.
+#[tokio::test]
+async fn streamed_responses_api_output_is_redacted() {
+    let upstream = MockServer::start().await;
+    let event = |name: &str, data: serde_json::Value| format!("event: {name}\ndata: {data}\n\n");
+    let mut sse = String::new();
+    for (seq, piece) in ["Write to ", "jane.doe@", "example.com", " today."]
+        .iter()
+        .enumerate()
+    {
+        sse += &event(
+            "response.output_text.delta",
+            json!({"type": "response.output_text.delta", "item_id": "msg_1", "output_index": 0,
+                   "content_index": 0, "delta": piece, "logprobs": [], "sequence_number": seq + 1}),
+        );
+    }
+    let full = "Write to jane.doe@example.com today.";
+    sse += &event(
+        "response.output_text.done",
+        json!({"type": "response.output_text.done", "item_id": "msg_1", "output_index": 0,
+               "content_index": 0, "text": full, "logprobs": [], "sequence_number": 5}),
+    );
+    sse += &event(
+        "response.completed",
+        json!({"type": "response.completed", "sequence_number": 6, "response": {"id": "resp_1",
+               "output": [{"type": "message", "content": [{"type": "output_text", "text": full}]}]}}),
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/responses"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(sse, "text/event-stream"))
+        .mount(&upstream)
+        .await;
+
+    let (handle, _f) = start_proxy(&redacting_config(&upstream)).await;
+    let addr = handle.local_addr();
+    let resp = reqwest::Client::new()
+        .post(format!("http://{addr}/v1/responses"))
+        .json(&json!({"model": "gpt-4.1", "input": "Who should I write to?", "stream": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body = resp.text().await.unwrap();
+    assert!(!body.contains("jane.doe"), "{body}");
+
+    let events: Vec<serde_json::Value> = body
+        .split("\n\n")
+        .filter_map(|e| e.lines().find_map(|l| l.strip_prefix("data: ")))
+        .map(|d| serde_json::from_str(d).unwrap())
+        .collect();
+    let deltas: String = events
+        .iter()
+        .filter(|e| e["type"] == "response.output_text.delta")
+        .filter_map(|e| e["delta"].as_str())
+        .collect();
+    assert_eq!(deltas, "Write to [EMAIL] today.");
+    let completed = events
+        .iter()
+        .find(|e| e["type"] == "response.completed")
+        .unwrap();
+    assert_eq!(
+        completed["response"]["output"][0]["content"][0]["text"],
+        "Write to [EMAIL] today."
+    );
+    handle.shutdown();
+}
+
 #[tokio::test]
 async fn responses_api_input_and_instructions_are_scanned() {
     let upstream = MockServer::start().await;

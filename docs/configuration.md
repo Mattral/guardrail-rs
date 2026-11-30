@@ -31,7 +31,7 @@ configuration in place.
 |-------|----------|
 | `POST /v1/chat/completions` | Scanned (OpenAI chat completions). |
 | `POST /v1/messages` | Scanned (Anthropic messages, including the top-level `system`). |
-| `POST /v1/responses` | Scanned (OpenAI Responses API: `instructions` and `input`). With response redaction on, `stream: true` is refused with `400 streaming_not_allowed`, because streamed Responses events aren't redacted yet. |
+| `POST /v1/responses` | Scanned (OpenAI Responses API: `instructions` and `input`). With response redaction on, streamed (`stream: true`) output is redacted as it flows, like the other routes. |
 | `POST /openai/deployments/{deployment}/chat/completions` | Scanned (Azure OpenAI). The body needs no `model`; the deployment name stands in for it. |
 | `GET /healthz`, `GET /metrics` | Served by the proxy. |
 | `server.passthrough_paths` | Forwarded without scanning. |

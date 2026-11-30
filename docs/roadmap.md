@@ -67,8 +67,6 @@ Open work, grouped by what it needs to run. Measurements go in
 - [ ] Dependency upgrades: `prometheus` 0.14, `criterion` 0.8, `toml` 1.x,
   `rstest` 0.28; evaluate `reqwest` 0.13 separately (its TLS
   defaults change).
-- [ ] Redact streamed `/v1/responses` events. Today, with response
-  redaction on, `stream: true` on that route is refused with `400`.
 - [ ] Detection quality: the bundled injection rules catch 1.5% of the
   injections in deepset/prompt-injections ([`eval/`](../eval/README.md)).
   Raise that without new false alarms: normalize text before matching
