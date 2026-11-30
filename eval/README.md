@@ -142,7 +142,12 @@ cargo test --release -p guardrail-test-suite --test pii_eval -- --nocapture
 
 Pattern changes follow the same rule as injection rules: develop on the
 train split, report on the test split, and record the new baseline with
-`GUARDRAIL_EVAL_UPDATE=1`.
+`GUARDRAIL_EVAL_UPDATE=1`. `GUARDRAIL_EVAL_DEV=1` prints train-split
+results only, so pattern work never needs to look at the test split:
+
+```bash
+GUARDRAIL_EVAL_DEV=1 cargo test --release -p guardrail-test-suite --test pii_eval -- --nocapture
+```
 
 ## Adding data
 

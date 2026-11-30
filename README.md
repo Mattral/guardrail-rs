@@ -92,9 +92,9 @@ Docker and Kubernetes setups are in
 - **Personal data.** Emails, phone numbers, card numbers (Luhn-checked),
   SSNs, IP addresses and API keys are replaced before the request leaves.
   On a labelled PII dataset it removed over 99% of emails, SSNs, IP
-  addresses, valid card numbers and US-format phone numbers, but only 44%
-  of international phone numbers and 2% of API keys without a known prefix
-  such as `sk-`
+  addresses, valid card numbers and US-format phone numbers, 87% of
+  international phone numbers, and only 2% of API keys without a known
+  prefix such as `sk-`
   ([results](https://github.com/Mattral/guardrail-rs/blob/main/eval/RESULTS-pii.md)). On by default for requests;
   for model responses, turn on `redact_responses`.
 - **Your own rules.** Block keywords, cap token counts, or require a system
