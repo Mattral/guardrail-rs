@@ -111,10 +111,10 @@ Unknown IDs are rejected by validation.
 | Entity type | Default replacement | Notes |
 |-------------|---------------------|-------|
 | `email` | `[EMAIL]` | RFC 5321-style pattern. |
-| `phone` | `[PHONE]` | US-style formats: `+1-555-867-5309`, `(555) 867-5309`, `555.867.5309`, `5558675309`. |
+| `phone` | `[PHONE]` | North American formats (`+1-555-867-5309`, `(555) 867-5309`, `555.867.5309`, `5558675309`); international numbers with a country code (`+7 495 728-5438`, `+33 3 21 45 72 89`); national numbers with a leading 0 and separators (`0161 457 8932`, `02-627-4865`). The last two need 9–15 digits. |
 | `credit_card` | `[CARD]` | 13–19 digit sequences; subject to `validate_luhn`. |
 | `ssn` | `[SSN]` | `123-45-6789` or `123 45 6789`. |
-| `ip_address` | `[IP_ADDRESS]` | IPv4 and simplified IPv6. |
+| `ip_address` | `[IP_ADDRESS]` | IPv4 and simplified IPv6. Clock times such as `18:22:45` are not matched. |
 | `api_key` | `[API_KEY]` | OpenAI (`sk-...`), Anthropic (`sk-ant-...`), GitHub (`ghp_`/`gho_`/`ghs_`), and `Bearer <token>`. |
 | `aws_key` | `[AWS_KEY]` | AWS access key IDs (`AKIA...`). |
 

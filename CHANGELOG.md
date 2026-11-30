@@ -14,6 +14,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Url::origin()` overflowed the stack on deeply nested `blob:` URLs.
   guardrail-rs does not call `Url::origin()` itself. Lockfile only.
 
+### Changed
+
+- The `phone` pattern also matches international numbers with a country
+  code (`+7 495 728-5438`) and national numbers with a leading 0 and
+  separators (`0161 457 8932`), with 9–15 digits and not in SSN shape. On
+  the Nemotron-PII test split, international phone numbers redacted went
+  from 44.3% to 86.6%; US-format numbers are unchanged at 99.8%. Developed
+  on the train split.
+
+### Fixed
+
+- The `ip_address` pattern no longer replaces clock times such as
+  `18:22:45`: on the Nemotron-PII test split, IP matches on other labelled
+  data fell from 13,912 to 7,324 and on unlabelled text from 317 to 220,
+  with labelled IP addresses still all but 5 of 9,217 removed.
+
 ### Added
 
 - PII evaluation (`crates/guardrail-test-suite/tests/pii_eval.rs`) on

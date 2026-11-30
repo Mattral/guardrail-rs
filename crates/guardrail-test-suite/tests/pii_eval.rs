@@ -24,6 +24,13 @@
 //!
 //! The full test split (`eval/data/external/nemotron-pii-test.jsonl`, from
 //! `eval/fetch-nemotron-pii.py`) is reported when present, not compared.
+//!
+//! To work on the patterns, use the train split instead, which prints its
+//! results and nothing else:
+//!
+//! ```text
+//! GUARDRAIL_EVAL_DEV=1 cargo test --release -p guardrail-test-suite --test pii_eval -- --nocapture
+//! ```
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -318,6 +325,21 @@ fn luhn_check_matches_known_numbers() {
 
 #[test]
 fn pii_redaction_matches_recorded_baseline() {
+    // Development mode: report the train split only, so pattern changes are
+    // made without looking at the test split. Nothing is written or compared.
+    if std::env::var_os("GUARDRAIL_EVAL_DEV").is_some() {
+        let train = eval_dir().join("data/external/nemotron-pii-train.jsonl");
+        let outcome = evaluate(&load(&train));
+        println!(
+            "{}",
+            section(
+                "Nemotron-PII, train split (development)",
+                "Fetched with `eval/fetch-nemotron-pii.py --split train`.",
+                &outcome
+            )
+        );
+        return;
+    }
     let sample = evaluate(&load(
         &eval_dir().join("data/nemotron-pii-test-sample.jsonl"),
     ));

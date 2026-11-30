@@ -25,15 +25,15 @@
       "unlabelled": 0
     },
     "IpAddress": {
-      "other_labelled": 135,
+      "other_labelled": 62,
       "own_kind": 77,
-      "total": 217,
+      "total": 144,
       "unlabelled": 5
     },
     "Phone": {
-      "other_labelled": 385,
-      "own_kind": 177,
-      "total": 567,
+      "other_labelled": 433,
+      "own_kind": 237,
+      "total": 675,
       "unlabelled": 5
     },
     "Ssn": {
@@ -62,15 +62,15 @@
     "credit_debit_card": {
       "all": [
         129,
-        28
+        37
       ],
       "intl": [
         68,
-        11
+        16
       ],
       "us": [
         61,
-        17
+        21
       ]
     },
     "credit_debit_card, Luhn-valid only": {
@@ -132,11 +132,11 @@
     "phone_number": {
       "all": [
         250,
-        177
+        237
       ],
       "intl": [
         124,
-        51
+        111
       ],
       "us": [
         126,

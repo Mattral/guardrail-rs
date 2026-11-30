@@ -85,10 +85,13 @@ provider, creating a data-governance and compliance risk.
   The `onnx-pii` Cargo feature is reserved for NER-based detection but is
   not implemented and has no effect.
 - Measured on a labelled dataset
-  ([`eval/RESULTS-pii.md`](../eval/RESULTS-pii.md)): international phone
-  formats (44% removed) and API keys without a known prefix such as `sk-`
-  (2%) mostly get through, and the IP-address pattern also replaces clock
-  times such as `18:22:45`.
+  ([`eval/RESULTS-pii.md`](../eval/RESULTS-pii.md)): API keys without a
+  known prefix such as `sk-` mostly get through (2% removed), and about
+  13% of international phone numbers do, including unseparated national
+  numbers (`01232836463`) and 8-digit local ones (`6609-3827`), which look
+  too much like other IDs to match safely.
+- The phone pattern also replaces other numbers in phone-like formats,
+  mostly other identifiers (fax and account numbers), labelled `[PHONE]`.
 - Response redaction is off by default.
 - Responses that response redaction can't inspect (body not valid JSON,
   content type other than JSON or SSE) are forwarded unredacted. They are
