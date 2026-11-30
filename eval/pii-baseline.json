@@ -1,0 +1,161 @@
+{
+  "matches": {
+    "ApiKey": {
+      "other_labelled": 0,
+      "own_kind": 1,
+      "total": 1,
+      "unlabelled": 0
+    },
+    "AwsKey": {
+      "other_labelled": 0,
+      "own_kind": 0,
+      "total": 0,
+      "unlabelled": 0
+    },
+    "CreditCard": {
+      "other_labelled": 5,
+      "own_kind": 14,
+      "total": 19,
+      "unlabelled": 0
+    },
+    "Email": {
+      "other_labelled": 1,
+      "own_kind": 544,
+      "total": 545,
+      "unlabelled": 0
+    },
+    "IpAddress": {
+      "other_labelled": 135,
+      "own_kind": 77,
+      "total": 217,
+      "unlabelled": 5
+    },
+    "Phone": {
+      "other_labelled": 385,
+      "own_kind": 177,
+      "total": 567,
+      "unlabelled": 5
+    },
+    "Ssn": {
+      "other_labelled": 10,
+      "own_kind": 74,
+      "total": 89,
+      "unlabelled": 5
+    }
+  },
+  "records": 1000,
+  "redacted": {
+    "api_key": {
+      "all": [
+        34,
+        0
+      ],
+      "intl": [
+        22,
+        0
+      ],
+      "us": [
+        12,
+        0
+      ]
+    },
+    "credit_debit_card": {
+      "all": [
+        129,
+        28
+      ],
+      "intl": [
+        68,
+        11
+      ],
+      "us": [
+        61,
+        17
+      ]
+    },
+    "credit_debit_card, Luhn-valid only": {
+      "all": [
+        14,
+        14
+      ],
+      "intl": [
+        6,
+        6
+      ],
+      "us": [
+        8,
+        8
+      ]
+    },
+    "email": {
+      "all": [
+        547,
+        544
+      ],
+      "intl": [
+        317,
+        316
+      ],
+      "us": [
+        230,
+        228
+      ]
+    },
+    "ipv4": {
+      "all": [
+        47,
+        47
+      ],
+      "intl": [
+        25,
+        25
+      ],
+      "us": [
+        22,
+        22
+      ]
+    },
+    "ipv6": {
+      "all": [
+        23,
+        23
+      ],
+      "intl": [
+        13,
+        13
+      ],
+      "us": [
+        10,
+        10
+      ]
+    },
+    "phone_number": {
+      "all": [
+        250,
+        177
+      ],
+      "intl": [
+        124,
+        51
+      ],
+      "us": [
+        126,
+        126
+      ]
+    },
+    "ssn": {
+      "all": [
+        74,
+        74
+      ],
+      "intl": [
+        29,
+        29
+      ],
+      "us": [
+        45,
+        45
+      ]
+    }
+  }
+}
