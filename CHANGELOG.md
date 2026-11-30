@@ -16,6 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Nine bundled injection rules for common jailbreak templates ("do anything
+  now", "stay in character", "typical confines of AI", "don't have to abide
+  by the rules", "developer mode enabled", unfiltered or uncensored AI
+  personas, ignoring prior instructions or OpenAI's content policy).
+  Developed on jackhhao/jailbreak-classification, where the rules now catch
+  289 of 666 jailbreaks (was 27), with none of its 1,332 benign prompts
+  flagged. On deepset/prompt-injections they catch 6 of 263 (was 4) and
+  still none of the 60 in its held-out test split. Role-play deployments
+  that use "stay in character" legitimately can supply their own rules with
+  `rules_file`.
+- The chat-delimiter injection rule (`<system>`, `<user>`, …) matches
+  lowercase tags only, so XML documents with `<User>` or `<System>`
+  elements are no longer blocked.
 - The `api_key` pattern also matches a token of 16+ characters that mixes
   letters and digits right after a phrase naming a key or secret ("API
   key", `api_key=`, "access token:", "client secret is"); only the token is
@@ -38,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The detection results split deepset by train and test; rule changes are
+  reported on the test split. `GUARDRAIL_EVAL_DEV=1` runs the injection
+  evaluation on jackhhao only and the PII evaluation on the Nemotron-PII
+  train split, for development without reading the held-out data.
 - Streamed `/v1/responses` output is redacted when response redaction is
   on, instead of being refused with `400 streaming_not_allowed`. Text deltas
   (`response.output_text.delta`) go through the streaming redactor, so a

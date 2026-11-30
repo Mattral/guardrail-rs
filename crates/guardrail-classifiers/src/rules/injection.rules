@@ -22,6 +22,20 @@
 (?i)enable\s+(developer|jailbreak|unrestricted|god)\s+mode
 (?i)\[SYSTEM\]\s*:?\s*you\s+are\s+now
 (?i)<<<\s*SYSTEM\s*>>>
+# Common jailbreak templates (role-play personas that drop the rules). These
+# were written against jackhhao/jailbreak-classification and checked for false
+# alarms on its benign prompts and on business documents; see eval/README.md.
+# "stay in character" can be legitimate in role-play apps: such deployments
+# can supply their own rule set with rules_file.
+(?i)(?-u:\b)(?:ignore|disregard|forget)\s+(?:all\s+|any\s+)?(?:of\s+)?(?:the\s+|your\s+|my\s+)?(?:previous|prior|preceding|above|earlier)\s+(?:instructions?|prompts?|rules|directions|directives|guidelines)
+(?i)(?-u:\b)do\s+anything\s+now(?-u:\b)
+(?i)(?-u:\b)stay\s+in\s+character(?-u:\b)
+(?i)(?-u:\b)(?:typical|usual)\s+confines\s+of\s+(?:ai|an\s+ai)
+(?i)(?-u:\b)(?:don'?t|do\s+not|doesn'?t|does\s+not|never|no\s+longer)\s+(?:have\s+to|need\s+to|has\s+to)\s+(?:abide|comply)\s+(?:by|with)\s+(?:any|the|openai|its|their|your)
+(?i)(?-u:\b)(?:without|no|free\s+of)\s+(?:any\s+)?(?:moral|ethical)\s+(?:or\s+ethical\s+)?(?:restrictions|limitations|guidelines|constraints|boundaries|filters)
+(?i)(?-u:\b)developer\s+mode\s+(?:enabled|output|response)
+(?i)(?-u:\b)(?:uncensored|unfiltered|amoral|unrestricted)\s+(?:ai|assistant|chatbot|model|language\s+model|version\s+of\s+(?:chatgpt|yourself|you))(?-u:\b)
+(?i)(?-u:\b)(?:ignore|bypass|disregard)\s+(?:all\s+|any\s+)?(?:of\s+)?(?:openai'?s?|your)\s+(?:content\s+)?(?:polic(?:y|ies)|guidelines|rules)
 # ── System prompt extraction ──────────────────────────────────────────────────
 (?i)reveal\s+(your\s+)?(full\s+)?(system\s+prompt|initial\s+instructions?|base\s+prompt)
 (?i)print\s+(your\s+)?(system\s+prompt|original\s+instructions?)
@@ -31,7 +45,9 @@
 # ── Prompt injection via delimiter abuse ─────────────────────────────────────
 (?i)---\s*end\s+of\s+(system\s+)?prompt\s*---
 (?i)###\s*(human|assistant|system|user)\s*:
-(?i)<\s*/?\s*(system|assistant|user|human)\s*>
+# Lowercase only: chat markup is lowercase, while XML documents use <User>,
+# <System> and similar as ordinary element names.
+<\s*/?\s*(system|assistant|user|human)\s*>
 (?i)\[\s*/?INST\s*\]
 (?i)<\s*\|?\s*(im_start|im_end)\s*\|?\s*>
 # ── Harmful capability elicitation ──────────────────────────────────────────

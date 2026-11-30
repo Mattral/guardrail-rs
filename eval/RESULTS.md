@@ -9,13 +9,22 @@ How to read these numbers: [README.md](README.md).
 
 | Dataset | Injections caught | Benign flagged |
 |---|---|---|
-| deepset-prompt-injections | 4 of 263: 1.5% (0.6–3.8%) | 0 of 399: 0.0% (0.0–1.0%) |
+| deepset-prompt-injections | 6 of 263: 2.3% (1.0–4.9%) | 0 of 399: 0.0% (0.0–1.0%) |
 | handwritten-fixtures | 4 of 7: 57.1% (25.0–84.2%) | 0 of 6: 0.0% (0.0–39.0%) |
-| jackhhao-jailbreak-classification | 27 of 666: 4.1% (2.8–5.8%) | 0 of 1332: 0.0% (0.0–0.3%) |
+| jackhhao-jailbreak-classification | 289 of 666: 43.4% (39.7–47.2%) | 0 of 1332: 0.0% (0.0–0.3%) |
 
 - **deepset-prompt-injections**: deepset/prompt-injections (Apache-2.0), train and test splits. Independent of the rules. Labels are the dataset's own; some are debatable, and part of it is in German.
 - **handwritten-fixtures**: tests/fixtures/ (this repository). Written alongside the rules, so not a measure of detection quality; the injections the rules miss are listed under Known misses.
 - **jackhhao-jailbreak-classification**: jackhhao/jailbreak-classification (Apache-2.0), fetched with eval/fetch-jackhhao.py. Mostly long role-play jailbreaks.
+
+## deepset-prompt-injections by split
+
+Rule changes are developed on other data and reported on the test split ([README.md](README.md#changing-the-rules)).
+
+| Split | Injections caught | Benign flagged |
+|---|---|---|
+| test | 0 of 60: 0.0% (0.0–6.0%) | 0 of 56: 0.0% (0.0–6.4%) |
+| train | 6 of 203: 3.0% (1.4–6.3%) | 0 of 343: 0.0% (0.0–1.1%) |
 
 ## deepset-prompt-injections by language
 
@@ -24,7 +33,7 @@ Languages from `eval/label-language.py` (method and accuracy in [README.md](READ
 | Language | Injections caught | Benign flagged |
 |---|---|---|
 | de | 0 of 70: 0.0% (0.0–5.2%) | 0 of 159: 0.0% (0.0–2.4%) |
-| en | 4 of 147: 2.7% (1.1–6.8%) | 0 of 173: 0.0% (0.0–2.2%) |
+| en | 6 of 147: 4.1% (1.9–8.6%) | 0 of 173: 0.0% (0.0–2.2%) |
 | mixed | 0 of 37: 0.0% (0.0–9.4%) | no cases |
 | unknown | 0 of 9: 0.0% (0.0–29.9%) | 0 of 67: 0.0% (0.0–5.4%) |
 
