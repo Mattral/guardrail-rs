@@ -135,7 +135,7 @@ pub(crate) async fn handle_request(
     let _place = match &route {
         Route::Scanned(_) | Route::Passthrough => match take_place(&state) {
             Ok(place) => place,
-            Err(response) => return Ok(response),
+            Err(response) => return Ok(*response),
         },
         _ => None,
     };
@@ -171,7 +171,7 @@ pub(crate) async fn handle_request(
 /// when there is none. `Ok(None)` when there is no limit.
 fn take_place(
     state: &AppState,
-) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, Response<ProxyBody>> {
+) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, Box<Response<ProxyBody>>> {
     let Some(admission) = &state.admission else {
         return Ok(None);
     };
@@ -183,7 +183,7 @@ fn take_place(
                 .overload_rejections_total
                 .with_label_values(&["proxy"])
                 .inc();
-            Err(reply(overloaded_response()))
+            Err(Box::new(reply(overloaded_response())))
         }
     }
 }
