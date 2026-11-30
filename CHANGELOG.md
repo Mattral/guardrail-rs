@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- PII evaluation (`crates/guardrail-test-suite/tests/pii_eval.rs`) on
+  nvidia/Nemotron-PII (CC-BY-4.0): a committed 1,000-record sample from the
+  test split, compared with `eval/pii-baseline.json` in CI, and the full
+  splits through `eval/fetch-nemotron-pii.py`. On the full test split the
+  default redactor removed 99.5% of emails, 99.7% of SSNs, all but 5 of
+  9,217 IP addresses, 99.9% of Luhn-valid card numbers and 99.8% of
+  US-format phone numbers; 44% of international phone numbers and 2% of
+  API keys (`eval/RESULTS-pii.md`).
+- `guardrail_test_suite::eval::{wilson, rate}`, shared by the evaluations.
 - Detection evaluation (`eval/`). `crates/guardrail-test-suite/tests/detection_eval.rs`
   runs labelled prompts through the default pipeline and compares which ones
   are blocked with `eval/baseline.json`; CI fails on any change until the new
@@ -38,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- README, threat model, `eval/README.md`, `AGENTS.md`: PII redaction is
+  measured; the README's first 1.0 goal is done for injection and PII.
+- The `onnx-pii` feature is documented as reserved: it has no effect, and
+  NER-based detection of names and addresses is not implemented.
 - README, `docs/threat-model.md`, `AGENTS.md`: the measured detection rates
   replace "not measured", and the threat model no longer says the ONNX
   classifier makes adversarial rephrasing ineffective.

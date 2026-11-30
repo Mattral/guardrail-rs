@@ -2,8 +2,9 @@
 //!
 //! Detects and replaces personally identifiable information (PII) before
 //! it reaches the upstream LLM. Uses compiled regular expressions for zero
-//! external dependencies. Optionally uses a NER ONNX model for name/address
-//! detection when the `onnx-pii` feature is enabled.
+//! external dependencies. Names and addresses are not detected; the
+//! `onnx-pii` feature is reserved for that and currently has no effect.
+//! Measured coverage: `eval/RESULTS-pii.md`.
 //!
 //! **Performance target:** < 20 µs p99 for inputs up to 4 KB (regex path).
 

@@ -91,8 +91,12 @@ Docker and Kubernetes setups are in
   ([what they miss](https://github.com/Mattral/guardrail-rs/blob/main/eval/RESULTS.md)).
 - **Personal data.** Emails, phone numbers, card numbers (Luhn-checked),
   SSNs, IP addresses and API keys are replaced before the request leaves.
-  On by default for requests; for model responses, turn on
-  `redact_responses`.
+  On a labelled PII dataset it removed over 99% of emails, SSNs, IP
+  addresses, valid card numbers and US-format phone numbers, but only 44%
+  of international phone numbers and 2% of API keys without a known prefix
+  such as `sk-`
+  ([results](https://github.com/Mattral/guardrail-rs/blob/main/eval/RESULTS-pii.md)). On by default for requests;
+  for model responses, turn on `redact_responses`.
 - **Your own rules.** Block keywords, cap token counts, or require a system
   prompt.
 - **Optional ML models** (`--features onnx`, experimental). A DeBERTa
@@ -151,7 +155,8 @@ guardrail-rs reaches **1.0** when:
 
 1. **Detection is measured and stated.** Every check is measured on
    labelled data, with intervals and the method published, and the
-   defaults say plainly what they catch. Injection is done; PII is next.
+   defaults say plainly what they catch. Done for prompt injection and PII;
+   the optional toxicity model is next.
 2. **Load is bounded inside the proxy.** Concurrent requests and the ML
    model queues have limits, answered with `503` and `Retry-After`.
 3. **Streaming is covered.** Response redaction works on every streamed
