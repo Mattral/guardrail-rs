@@ -20,6 +20,12 @@ max_body_size_bytes = 10485760  # 10 MiB
 # /openai/deployments/{deployment}/chat/completions; anything else gets 404.
 passthrough_paths = ["GET /v1/models", "GET /v1/models/*"]
 
+# Most scanned and passthrough requests handled at once; more get 503 with
+# Retry-After before their body is read. This also caps request-body memory
+# at about max_concurrent_requests x max_body_size_bytes. 0 means no limit
+# (the default when this line is absent). Read once at startup.
+max_concurrent_requests = 64
+
 # ── Upstream LLM provider ─────────────────────────────────────────────────────
 [upstream]
 # Point this at the real provider. The request format is picked by path (see

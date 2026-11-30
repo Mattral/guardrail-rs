@@ -117,6 +117,16 @@ pub struct ServerConfig {
     /// `["GET /v1/models", "GET /v1/models/*"]`.
     #[serde(default = "default_passthrough_paths")]
     pub passthrough_paths: Vec<String>,
+
+    /// Most requests handled at once (scanned and passthrough routes; not
+    /// `/healthz` or `/metrics`). A request over the limit is answered
+    /// `503` with code `overloaded` and `Retry-After: 1` before its body is
+    /// read, so the limit also bounds the memory held by request bodies.
+    /// A request holds its place until its response starts. `0` (the
+    /// default) means no limit. Read once at startup; a SIGHUP reload
+    /// doesn't change it.
+    #[serde(default)]
+    pub max_concurrent_requests: usize,
 }
 
 impl ServerConfig {
@@ -134,6 +144,7 @@ impl Default for ServerConfig {
             workers: 0,
             max_body_size_bytes: default_max_body_size(),
             passthrough_paths: default_passthrough_paths(),
+            max_concurrent_requests: 0,
         }
     }
 }

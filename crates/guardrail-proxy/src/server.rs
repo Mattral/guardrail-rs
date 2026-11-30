@@ -60,10 +60,15 @@ pub async fn run_server(config: Arc<ConfigHandle>) -> anyhow::Result<ServerHandl
         .connect_timeout(Duration::from_secs(connect_timeout))
         .build()?;
 
+    let admission = match cfg.server.max_concurrent_requests {
+        0 => None,
+        n => Some(Arc::new(tokio::sync::Semaphore::new(n))),
+    };
     let state = Arc::new(AppState {
         config,
         http_client,
         metrics: Metrics::new(),
+        admission,
     });
 
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);

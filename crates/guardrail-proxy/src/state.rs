@@ -18,6 +18,9 @@ pub(crate) struct AppState {
     pub(crate) config: Arc<ConfigHandle>,
     pub(crate) http_client: reqwest::Client,
     pub(crate) metrics: Metrics,
+    /// One permit per request allowed at once
+    /// (`server.max_concurrent_requests`); `None` when unlimited.
+    pub(crate) admission: Option<Arc<tokio::sync::Semaphore>>,
 }
 
 /// A handle to a running server, returned by [`crate::run_server`].

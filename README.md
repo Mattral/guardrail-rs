@@ -158,8 +158,10 @@ guardrail-rs reaches **1.0** when:
    labelled data, with intervals and the method published, and the
    defaults say plainly what they catch. Done for prompt injection and PII;
    the optional toxicity model is next.
-2. **Load is bounded inside the proxy.** Concurrent requests and the ML
-   model queues have limits, answered with `503` and `Retry-After`.
+2. **Load is bounded inside the proxy.** Done for requests in flight
+   (`server.max_concurrent_requests`, answered with `503` and
+   `Retry-After`), which also bounds the ML model queues; a per-model
+   limit weighted by input length is still open.
 3. **Streaming is covered.** Response redaction works on every streamed
    route.
 4. **The configuration is stable.** No breaking changes to

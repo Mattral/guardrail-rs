@@ -129,6 +129,17 @@ pub(crate) async fn handle_request(
         &config.server.passthrough_paths,
     );
 
+    // Scanned and passthrough requests hold a place under
+    // `server.max_concurrent_requests` until their response starts. Taken
+    // before the body is read, so the limit also bounds body memory.
+    let _place = match &route {
+        Route::Scanned(_) | Route::Passthrough => match take_place(&state) {
+            Ok(place) => place,
+            Err(response) => return Ok(response),
+        },
+        _ => None,
+    };
+
     let response = match route {
         Route::Health => reply(healthz()),
         Route::Metrics => reply(metrics_endpoint(&state)),
@@ -154,6 +165,40 @@ pub(crate) async fn handle_request(
     };
 
     Ok(response)
+}
+
+/// A place under `server.max_concurrent_requests`, or the `503` to send
+/// when there is none. `Ok(None)` when there is no limit.
+fn take_place(
+    state: &AppState,
+) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, Response<ProxyBody>> {
+    let Some(admission) = &state.admission else {
+        return Ok(None);
+    };
+    match admission.clone().try_acquire_owned() {
+        Ok(place) => Ok(Some(place)),
+        Err(_) => {
+            state
+                .metrics
+                .overload_rejections_total
+                .with_label_values(&["proxy"])
+                .inc();
+            Err(reply(overloaded_response()))
+        }
+    }
+}
+
+/// `503` with code `overloaded` and `Retry-After: 1`.
+fn overloaded_response() -> Response<Full<Bytes>> {
+    let mut response = error_response(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "the proxy is handling as many requests as it is configured to; retry shortly",
+        "overloaded",
+    );
+    response
+        .headers_mut()
+        .insert(hyper::header::RETRY_AFTER, HeaderValue::from_static("1"));
+    response
 }
 
 fn healthz() -> Response<Full<Bytes>> {
@@ -1042,6 +1087,7 @@ mod tests {
             config,
             http_client: reqwest::Client::new(),
             metrics: Metrics::new(),
+            admission: None,
         });
 
         let body = Bytes::from(
@@ -1075,6 +1121,7 @@ mod tests {
             config,
             http_client: reqwest::Client::new(),
             metrics: Metrics::new(),
+            admission: None,
         });
 
         let body = Bytes::from(
@@ -1109,6 +1156,7 @@ mod tests {
             config,
             http_client: reqwest::Client::new(),
             metrics: Metrics::new(),
+            admission: None,
         });
 
         let body = Bytes::from_static(b"{\"choices\": [truncated");
@@ -1144,6 +1192,7 @@ mod tests {
             config,
             http_client: reqwest::Client::new(),
             metrics: Metrics::new(),
+            admission: None,
         });
 
         let body = Bytes::from(r#"{"choices":[{"message":{"content":"user@example.com"}}]}"#);
