@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- `url` 2.5.9 (was 2.5.8), a transitive dependency through `reqwest` and
+  `tower-http`, for [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592):
+  `Url::origin()` overflowed the stack on deeply nested `blob:` URLs.
+  guardrail-rs does not call `Url::origin()` itself. Lockfile only.
+
 ### Added
 
 - Detection evaluation (`eval/`). `crates/guardrail-test-suite/tests/detection_eval.rs`
