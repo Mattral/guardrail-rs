@@ -329,6 +329,31 @@ fn warn_if_timeout_fails_open(config: &Config) {
     }
 }
 
+/// Log an ONNX stage's effective queue limit (`max_queued_requests`) and
+/// what a full queue does, at startup and on every reload.
+#[cfg(feature = "onnx")]
+fn log_queue_limit(stage: &str, max_queued: usize, mode: guardrail_core::pipeline::FailMode) {
+    use guardrail_core::pipeline::FailMode;
+    if max_queued == 0 {
+        tracing::info!(
+            stage,
+            max_queued_requests = 0,
+            "no limit on requests waiting for this stage"
+        );
+        return;
+    }
+    let when_full = match mode {
+        FailMode::Open => "skip the stage (on_error = allow)",
+        FailMode::Closed => "503 overloaded (on_error = block)",
+    };
+    tracing::info!(
+        stage,
+        max_queued_requests = max_queued,
+        when_full,
+        "requests waiting for this stage are limited"
+    );
+}
+
 /// Build a [`Pipeline`] from a validated [`Config`].
 ///
 /// Stages are added in the order specified by `config.pipeline.request_stages`.
@@ -372,12 +397,14 @@ pub fn build_pipeline(config: &Config) -> Result<Pipeline, ConfigLoadError> {
                 let classifier = classifier
                     .with_log_only(action == crate::schema::StageAction::LogOnly)
                     .with_max_windows(config.stages.onnx_injection.max_windows)
-                    .with_on_oversize(config.stages.onnx_injection.on_oversize.action());
+                    .with_on_oversize(config.stages.onnx_injection.on_oversize.action())
+                    .with_max_queued(config.stages.onnx_injection.max_queued_requests);
                 let mode = crate::schema::OnErrorBehavior::resolve(
                     config.stages.onnx_injection.on_error,
                     config.pipeline.on_error,
                 )
                 .fail_mode();
+                log_queue_limit("onnx_injection", classifier.max_queued(), mode);
                 builder = builder.stage_with_fail_mode(classifier, mode);
             }
 
@@ -407,6 +434,7 @@ pub fn build_pipeline(config: &Config) -> Result<Pipeline, ConfigLoadError> {
                     .with_log_only(action == crate::schema::StageAction::LogOnly)
                     .with_max_windows(config.stages.toxicity.max_windows)
                     .with_on_oversize(config.stages.toxicity.on_oversize.action())
+                    .with_max_queued(config.stages.toxicity.max_queued_requests)
                     .with_scan_roles(
                         config
                             .stages
@@ -421,6 +449,7 @@ pub fn build_pipeline(config: &Config) -> Result<Pipeline, ConfigLoadError> {
                     config.pipeline.on_error,
                 )
                 .fail_mode();
+                log_queue_limit("toxicity", classifier.max_queued(), mode);
                 builder = builder.stage_with_fail_mode(classifier, mode);
             }
 

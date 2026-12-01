@@ -21,10 +21,12 @@ max_body_size_bytes = 10485760  # 10 MiB
 passthrough_paths = ["GET /v1/models", "GET /v1/models/*"]
 
 # Most scanned and passthrough requests handled at once; more get 503 with
-# Retry-After before their body is read. This also caps request-body memory
-# at about max_concurrent_requests x max_body_size_bytes. 0 means no limit
-# (the default when this line is absent). Read once at startup.
-max_concurrent_requests = 64
+# Retry-After before their body is read. Each request in flight can hold
+# about 5.5 x max_body_size_bytes, so size it as
+#   (RAM - idle memory) / (6 x max_body_size_bytes)
+# (docs/configuration.md). With both ONNX stages on a 2 GB machine, set 4.
+# 0 means no limit. Read once at startup.
+max_concurrent_requests = 16
 
 # ── Upstream LLM provider ─────────────────────────────────────────────────────
 [upstream]
@@ -100,6 +102,12 @@ action = "block"
 # or "allow" (forward it without this check).
 max_windows = 16
 on_oversize = "block"
+# Most requests waiting for a free session at once (0 = no limit). A request
+# that finds the queue full follows on_error: "allow" skips this stage for
+# it (counted in guardrail_stage_queue_full_total), "block" answers 503 with
+# Retry-After. Extra wait is at most about max_queued_requests x the time one
+# request takes in the model; raise it on faster machines.
+max_queued_requests = 4
 
 # ── Stage 3: PII detection and redaction ──────────────────────────────────────
 # Detects and replaces PII before it reaches the upstream LLM or the
@@ -153,6 +161,12 @@ scan_roles = ["user"]
 # on_error = "block"
 max_windows = 16
 on_oversize = "block"
+# Most requests waiting for a free session at once (0 = no limit). A request
+# that finds the queue full follows on_error: "allow" skips this stage for
+# it (counted in guardrail_stage_queue_full_total), "block" answers 503 with
+# Retry-After. Extra wait is at most about max_queued_requests x the time one
+# request takes in the model; raise it on faster machines.
+max_queued_requests = 4
 
 # ── ONNX runtime ──────────────────────────────────────────────────────────────
 # Each enabled ONNX stage gets its own pool of sessions; each session scores

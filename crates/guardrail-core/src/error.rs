@@ -102,6 +102,17 @@ impl GuardrailError {
         }
     }
 
+    /// The stage name and [`StageOverloaded`](crate::pipeline::StageOverloaded)
+    /// this error carries, if a stage reported its wait queue as full.
+    pub fn stage_overloaded(&self) -> Option<(&str, &crate::pipeline::StageOverloaded)> {
+        match self {
+            GuardrailError::StageFailed { stage, source } => {
+                source.downcast_ref().map(|o| (stage.as_str(), o))
+            }
+            _ => None,
+        }
+    }
+
     /// Construct an `Upstream` error from a message string.
     ///
     /// Available regardless of the `reqwest-errors` feature, so call sites

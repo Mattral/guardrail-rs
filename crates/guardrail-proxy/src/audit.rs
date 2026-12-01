@@ -81,6 +81,11 @@ pub struct AuditRecord {
     /// stage ran normally. Omitted from JSON when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub failed_open_stages: Vec<String>,
+    /// ONNX stages skipped on this request because their wait queue was
+    /// full (`max_queued_requests`) and they fail open: the request went on
+    /// without their check. Omitted from JSON when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skipped_queue_full_stages: Vec<String>,
 }
 
 impl AuditRecord {
@@ -153,7 +158,47 @@ impl AuditRecord {
             latency_pipeline_ms,
             latency_total_ms,
             failed_open_stages: Vec::new(),
+            skipped_queue_full_stages: Vec::new(),
         }
+    }
+
+    /// The record for a request turned away with `503 overloaded` because
+    /// a fail-closed stage's wait queue was full: decision `"reject"`, code
+    /// `"overloaded"`. Set the stage with [`AuditRecord::with_stage`] and
+    /// the timings with [`AuditRecord::with_latencies`].
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use guardrail_proxy::audit::AuditRecord;
+    /// use guardrail_core::test_helpers::clean_request;
+    ///
+    /// let record = AuditRecord::overloaded(&clean_request()).with_stage("toxicity");
+    /// assert_eq!(record.decision, "reject");
+    /// assert_eq!(record.code.as_deref(), Some("overloaded"));
+    /// ```
+    pub fn overloaded(req: &GuardrailRequest) -> Self {
+        let mut record = Self::from_decision(req, &Decision::Allow, 0.0, 0.0);
+        record.decision = "reject";
+        record.code = Some("overloaded".to_string());
+        record
+    }
+
+    /// Set the pipeline and total latencies, in milliseconds. Returns
+    /// `self` for chaining.
+    #[must_use]
+    pub fn with_latencies(mut self, pipeline_ms: f64, total_ms: f64) -> Self {
+        self.latency_pipeline_ms = pipeline_ms;
+        self.latency_total_ms = total_ms;
+        self
+    }
+
+    /// Record the stages skipped because their wait queue was full.
+    /// Returns `self` for chaining.
+    #[must_use]
+    pub fn with_skipped_queue_full_stages(mut self, stages: Vec<String>) -> Self {
+        self.skipped_queue_full_stages = stages;
+        self
     }
 
     /// Record the stages that errored and failed open on this request.
@@ -234,7 +279,62 @@ impl AuditRecord {
             latency_pipeline_ms = self.latency_pipeline_ms,
             latency_total_ms  = self.latency_total_ms,
             failed_open_stages = ?self.failed_open_stages,
+            skipped_queue_full_stages = ?self.skipped_queue_full_stages,
             "pipeline decision"
+        );
+    }
+}
+
+/// The audit record for a request turned away with `503 overloaded` by
+/// `server.max_concurrent_requests`, before its body was read. Carries no
+/// request data: there is none yet beyond the connection.
+///
+/// # Examples
+///
+/// ```rust
+/// use guardrail_proxy::audit::OverloadRecord;
+///
+/// let record = OverloadRecord::new("proxy");
+/// assert_eq!(record.decision, "reject");
+/// assert_eq!(record.code, "overloaded");
+/// ```
+#[derive(Debug, Clone, Serialize)]
+pub struct OverloadRecord {
+    /// ISO 8601 timestamp with millisecond precision and `Z` suffix.
+    pub timestamp: String,
+    /// A new request ID (UUID v4), as the request never got one.
+    pub request_id: String,
+    /// Always `"reject"`.
+    pub decision: &'static str,
+    /// Always `"overloaded"`.
+    pub code: &'static str,
+    /// The limit that was full: `"proxy"` (`server.max_concurrent_requests`).
+    pub limit: &'static str,
+}
+
+impl OverloadRecord {
+    /// A record for a request turned away by `limit`.
+    pub fn new(limit: &'static str) -> Self {
+        Self {
+            timestamp: utc_timestamp(),
+            request_id: uuid::Uuid::new_v4().to_string(),
+            decision: "reject",
+            code: "overloaded",
+            limit,
+        }
+    }
+
+    /// Emit as a `tracing` event at `info` level under the
+    /// `guardrail::audit` target, like [`AuditRecord::emit`].
+    pub fn emit(&self) {
+        tracing::info!(
+            target: "guardrail::audit",
+            timestamp  = %self.timestamp,
+            request_id = %self.request_id,
+            decision   = %self.decision,
+            code       = %self.code,
+            limit      = %self.limit,
+            "request rejected"
         );
     }
 }
@@ -289,6 +389,40 @@ mod tests {
         decision::BlockCode,
         test_helpers::{clean_request, injection_request},
     };
+
+    #[test]
+    fn test_overload_records_carry_no_request_content() {
+        let req = clean_request();
+        let record = AuditRecord::overloaded(&req)
+            .with_stage("toxicity")
+            .with_skipped_queue_full_stages(vec!["onnx_injection".into()]);
+        let json = serde_json::to_value(&record).unwrap();
+        assert_eq!(json["decision"], "reject");
+        assert_eq!(json["code"], "overloaded");
+        assert_eq!(json["stage"], "toxicity");
+        assert_eq!(json["skipped_queue_full_stages"][0], "onnx_injection");
+        let text = json.to_string();
+        for message in &req.messages {
+            if let guardrail_core::request::MessageContent::Text(t) = &message.content {
+                assert!(!text.contains(t.as_str()), "{text}");
+            }
+        }
+
+        let json = serde_json::to_value(OverloadRecord::new("proxy")).unwrap();
+        let mut keys: Vec<_> = json.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            ["code", "decision", "limit", "request_id", "timestamp"]
+        );
+    }
+
+    #[test]
+    fn test_skipped_queue_full_stages_omitted_when_empty() {
+        let record = AuditRecord::from_decision(&clean_request(), &Decision::Allow, 0.1, 1.0);
+        let json = serde_json::to_value(&record).unwrap();
+        assert!(json.get("skipped_queue_full_stages").is_none());
+    }
 
     #[test]
     fn test_audit_record_allow() {

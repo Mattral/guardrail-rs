@@ -7,7 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading from 0.6.x
+
+- **`server.max_concurrent_requests` defaults to 16** (was `0`, no limit).
+  The 17th request in flight gets `503` with code `overloaded` and
+  `Retry-After: 1`. A request holds its place until its response starts,
+  so with a slow upstream and non-streamed responses, 16 places can fill
+  quickly. Set a higher value, or `0` for no limit, if your traffic needs
+  it; [configuration](docs/configuration.md#sizing-the-limits) has a
+  sizing rule measured on 10 MiB bodies.
+- **ONNX stages queue at most 4 requests each** (`max_queued_requests`, new).
+  A request that finds a stage's queue full follows the stage's
+  `on_error`: with the default `"allow"` it **skips that stage**, and is
+  counted in `guardrail_stage_queue_full_total{outcome="skipped"}`; with
+  `"block"` it gets `503 overloaded`. Set `on_error = "block"` on the ONNX
+  stages if a check must never be skipped, or `max_queued_requests = 0`
+  for the previous unbounded wait.
+- Rust API: `Pipeline::run` and `run_with_events` now return `Err` when a
+  fail-closed stage reports its queue full (`StageOverloaded`, see
+  `GuardrailError::stage_overloaded`). `StageOutcome` has two new variants,
+  `OverloadSkipped` and `OverloadRejected`. `OnnxStageConfig`,
+  `ToxicityStageConfig` and `AuditRecord` have new public fields.
+
 ### Added
+
+- `max_queued_requests` on `[stages.onnx_injection]` and
+  `[stages.toxicity]` (default 4, `0` = no limit), with the
+  `guardrail_stage_queue_full_total{stage, outcome}` metric, the
+  `skipped_queue_full_stages` audit field, and rejections counted in
+  `guardrail_overload_rejections_total{limit="<stage>"}`.
+- Audit records for requests turned away with `503 overloaded`
+  (`"decision": "reject"`, `"code": "overloaded"`), by
+  `server.max_concurrent_requests` or by a full stage queue.
+- The effective `server.max_concurrent_requests` and each ONNX stage's
+  queue limit are logged at startup (the queue limits also on reload),
+  including when there is no limit.
+- `contrib/load-test/memory_in_flight.py`: peak memory with N requests in
+  flight, used for the defaults above; results in `docs/benchmarks.md`.
 
 - Toxicity evaluation: `onnx_toxicity_detection_on_wiki_toxic`, an ignored
   test that measures the real `toxicity` model on the wiki_toxic test split

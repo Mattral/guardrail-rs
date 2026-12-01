@@ -185,3 +185,11 @@ Under sustained high concurrency, monitor the
 `guardrail_stage_duration_seconds{stage="onnx_injection"}` and
 `{stage="toxicity"}` histograms (exposed at `/metrics`) and size
 `tokio::runtime::Builder::max_blocking_threads` accordingly.
+
+Each stage lets at most `max_queued_requests` (default 4) requests wait for
+a session. Past that, a request skips the stage (with the default
+`on_error = "allow"`) or gets `503 overloaded` (`on_error = "block"`), so
+under load the ML checks can be skipped; `guardrail_stage_queue_full_total`
+counts it. The extra wait is at most about `max_queued_requests` times the
+time one request takes in the model on your hardware; raise it on faster
+machines ([configuration](configuration.md#stagesonnx_injection-and-stagestoxicity)).

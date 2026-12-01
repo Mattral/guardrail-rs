@@ -50,8 +50,14 @@ pub struct Metrics {
     /// (`"over_limit"`, or `"unmeasured"` for input longer than the stage
     /// measures).
     pub stage_oversize_total: IntCounterVec,
+    /// Total number of requests that found an ONNX stage's wait queue full
+    /// (`max_queued_requests`), labeled by stage and by how its `on_error`
+    /// resolved it: `"skipped"` (fail-open: the request went on without
+    /// that stage's check) or `"rejected"` (fail-closed: `503 overloaded`).
+    pub stage_queue_full_total: IntCounterVec,
     /// Total number of requests turned away with `503 overloaded`, labeled
-    /// by the limit that was full (`"proxy"`: `server.max_concurrent_requests`).
+    /// by the limit that was full: `"proxy"` (`server.max_concurrent_requests`)
+    /// or the name of a fail-closed ONNX stage whose queue was full.
     pub overload_rejections_total: IntCounterVec,
     /// Current number of in-flight HTTP connections being served.
     pub active_connections: Gauge,
@@ -184,6 +190,17 @@ impl Metrics {
         )
         .expect("valid metric definition");
 
+        let stage_queue_full_total = IntCounterVec::new(
+            Opts::new(
+                "guardrail_stage_queue_full_total",
+                "Total number of requests that found a stage's wait queue full, labeled by \
+                 stage and outcome (skipped: went on without the stage's check; rejected: \
+                 answered 503).",
+            ),
+            &["stage", "outcome"],
+        )
+        .expect("valid metric definition");
+
         let overload_rejections_total = IntCounterVec::new(
             Opts::new(
                 "guardrail_overload_rejections_total",
@@ -234,6 +251,9 @@ impl Metrics {
             .register(Box::new(stage_oversize_total.clone()))
             .expect("register stage_oversize_total");
         registry
+            .register(Box::new(stage_queue_full_total.clone()))
+            .expect("register stage_queue_full_total");
+        registry
             .register(Box::new(overload_rejections_total.clone()))
             .expect("register overload_rejections_total");
         registry
@@ -252,6 +272,7 @@ impl Metrics {
             upstream_errors_total,
             pipeline_errors_total,
             stage_oversize_total,
+            stage_queue_full_total,
             overload_rejections_total,
             active_connections,
             registry,

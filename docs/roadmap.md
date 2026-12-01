@@ -31,18 +31,15 @@ Open work, grouped by what it needs to run. Measurements go in
   [benchmarks](benchmarks.md#through-the-proxy-both-stages)). Needs a
   reliable physical core count, and a check on a machine whose SMT pairs
   are real.
-- [ ] Admission control for each ONNX stage. Waiting requests are bounded
-  only by `server.max_concurrent_requests`, so a few long requests can
-  still stall everyone behind them
-  (see [long input](threat-model.md#long-input-to-the-onnx-stages)). Bound
-  the wait queue per stage and answer `503` with `Retry-After` when it is
-  full, ideally with permits weighted by window count, so that one 16-window
-  request takes as much of the pool as 16 short ones.
+- [ ] Weight each ONNX stage's queue by window count. `max_queued_requests`
+  counts requests, so a few 16-window requests still hold back everyone
+  behind them (see
+  [long input](threat-model.md#long-input-to-the-onnx-stages)). With
+  permits weighted by window count, one 16-window request would take as
+  much of the pool as 16 short ones.
 - [ ] A limit on request body bytes in flight, as a finer bound than
   `server.max_concurrent_requests` (which counts requests, whatever their
   size).
-- [ ] Decide whether `server.max_concurrent_requests` should have a
-  non-zero default.
 - [ ] Redact card numbers, SSNs and IP addresses written in non-ASCII
   digits again (`١٢٣-٤٥-٦٧٨٩`, full-width digits), without Unicode `\b`.
   0.4.0 made those patterns ASCII-only, because a Unicode word boundary

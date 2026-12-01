@@ -55,6 +55,6 @@ pub use decision::{BlockCode, Decision};
 pub use error::GuardrailError;
 pub use pipeline::{
     FailMode, InputTooLong, OversizeAction, Pipeline, PipelineBuilder, Stage, StageEvent,
-    StageOutcome,
+    StageOutcome, StageOverloaded,
 };
 pub use request::{ChatMessage, ContentPart, GuardrailRequest, MessageContent, Provider, Role};

@@ -86,6 +86,37 @@ impl InputTooLong {
     }
 }
 
+/// Returned by a stage whose wait queue is full, wrapped in
+/// [`GuardrailError::StageFailed`] (see [`StageOverloaded::into_error`]).
+///
+/// The pipeline resolves it with the stage's [`FailMode`]:
+/// [`FailMode::Open`] skips the stage for this request
+/// ([`StageOutcome::OverloadSkipped`]); [`FailMode::Closed`] stops the
+/// pipeline and returns the error ([`StageOutcome::OverloadRejected`]), which
+/// a server answers with `503` rather than a block.
+///
+/// # Examples
+///
+/// ```rust
+/// use guardrail_core::pipeline::StageOverloaded;
+///
+/// let err = StageOverloaded { limit: 4 }.into_error("toxicity");
+/// assert_eq!(err.stage_overloaded(), Some(("toxicity", &StageOverloaded { limit: 4 })));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("this stage already has {limit} requests waiting")]
+pub struct StageOverloaded {
+    /// The most requests the stage lets wait at once.
+    pub limit: usize,
+}
+
+impl StageOverloaded {
+    /// Wrap as the error a stage named `stage` returns.
+    pub fn into_error(self, stage: impl Into<String>) -> GuardrailError {
+        GuardrailError::stage_failed(stage, self)
+    }
+}
+
 /// What the pipeline does when a stage returns `Err` instead of a decision.
 ///
 /// Set per stage with [`PipelineBuilder::stage_with_fail_mode`]. Stages added
@@ -119,6 +150,12 @@ pub enum StageOutcome {
     /// The input was too long for the stage and the request was blocked
     /// ([`OversizeAction::Block`]).
     OversizeBlocked(OversizeReason),
+    /// The stage's wait queue was full and the request continued unchecked
+    /// by it ([`FailMode::Open`]; see [`StageOverloaded`]).
+    OverloadSkipped,
+    /// The stage's wait queue was full and the pipeline stopped with the
+    /// [`StageOverloaded`] error ([`FailMode::Closed`]).
+    OverloadRejected,
 }
 
 /// One stage evaluation, as reported to [`Pipeline::run_with_events`].
@@ -258,9 +295,10 @@ impl Pipeline {
     ///
     /// # Errors
     ///
-    /// Currently never returns `Err`: stage errors are resolved by each
-    /// stage's [`FailMode`] as described above. The `Result` is kept so
-    /// future pipeline-level failures can be reported without an API break.
+    /// Returns the stage's error when a stage with [`FailMode::Closed`]
+    /// reports its wait queue full ([`StageOverloaded`]; check with
+    /// [`GuardrailError::stage_overloaded`]). Every other stage error is
+    /// resolved by the stage's [`FailMode`] as described above.
     ///
     /// # Examples
     ///
@@ -362,7 +400,7 @@ impl Pipeline {
     ///
     /// # Errors
     ///
-    /// Same as [`Pipeline::run`]: currently never returns `Err`.
+    /// Same as [`Pipeline::run`].
     ///
     /// # Examples
     ///
@@ -427,6 +465,29 @@ impl Pipeline {
             let elapsed = stage_start.elapsed();
 
             let decision = match result {
+                Err(e) if e.stage_overloaded().is_some() => match fail_mode {
+                    FailMode::Open => {
+                        tracing::warn!(
+                            stage = stage_name,
+                            "stage queue full; skipping the stage for this request"
+                        );
+                        observer(&StageEvent {
+                            stage: stage_name,
+                            elapsed,
+                            outcome: StageOutcome::OverloadSkipped,
+                        });
+                        Decision::Allow
+                    }
+                    FailMode::Closed => {
+                        tracing::info!(stage = stage_name, "stage queue full; rejecting request");
+                        observer(&StageEvent {
+                            stage: stage_name,
+                            elapsed,
+                            outcome: StageOutcome::OverloadRejected,
+                        });
+                        return Err(e);
+                    }
+                },
                 Err(e) if e.input_too_long().is_some() => {
                     let too_long = *e.input_too_long().expect("checked by the guard");
                     resolve_oversize(stage_name, elapsed, too_long, &mut observer)
@@ -940,6 +1001,44 @@ mod tests {
             tokio::time::sleep(self.0).await;
             Ok(Decision::Allow)
         }
+    }
+
+    #[tokio::test]
+    async fn test_full_queue_on_fail_open_stage_skips_it() {
+        use crate::test_helpers::OverloadedStage;
+        let pipeline = PipelineBuilder::default()
+            .stage_with_fail_mode(OverloadedStage, FailMode::Open)
+            .stage(PassthroughStage)
+            .build();
+        let mut outcomes = Vec::new();
+        let (decision, _) = pipeline
+            .run_with_events(clean_request(), |e| outcomes.push(e.outcome))
+            .await
+            .unwrap();
+        assert_eq!(decision, Decision::Allow);
+        assert_eq!(
+            outcomes,
+            vec![StageOutcome::OverloadSkipped, StageOutcome::Completed]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_full_queue_on_fail_closed_stage_returns_the_error() {
+        use crate::test_helpers::OverloadedStage;
+        let pipeline = PipelineBuilder::default()
+            .stage_with_fail_mode(OverloadedStage, FailMode::Closed)
+            .stage(PassthroughStage)
+            .build();
+        let mut outcomes = Vec::new();
+        let err = pipeline
+            .run_with_events(clean_request(), |e| outcomes.push(e.outcome))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            err.stage_overloaded(),
+            Some(("overloaded_stage", &StageOverloaded { limit: 4 }))
+        );
+        assert_eq!(outcomes, vec![StageOutcome::OverloadRejected]);
     }
 
     #[tokio::test(start_paused = true)]

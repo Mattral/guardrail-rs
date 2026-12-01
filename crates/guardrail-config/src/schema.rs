@@ -122,10 +122,10 @@ pub struct ServerConfig {
     /// `/healthz` or `/metrics`). A request over the limit is answered
     /// `503` with code `overloaded` and `Retry-After: 1` before its body is
     /// read, so the limit also bounds the memory held by request bodies.
-    /// A request holds its place until its response starts. `0` (the
-    /// default) means no limit. Read once at startup; a SIGHUP reload
-    /// doesn't change it.
-    #[serde(default)]
+    /// A request holds its place until its response starts. Default: `16`;
+    /// `0` means no limit. Read once at startup; a SIGHUP reload doesn't
+    /// change it.
+    #[serde(default = "default_max_concurrent_requests")]
     pub max_concurrent_requests: usize,
 }
 
@@ -144,9 +144,16 @@ impl Default for ServerConfig {
             workers: 0,
             max_body_size_bytes: default_max_body_size(),
             passthrough_paths: default_passthrough_paths(),
-            max_concurrent_requests: 0,
+            max_concurrent_requests: default_max_concurrent_requests(),
         }
     }
+}
+
+/// Measured: each request in flight with a body at the 10 MiB default
+/// holds about 5.5 times its body, so 16 stay under 1 GB
+/// (`docs/benchmarks.md`).
+fn default_max_concurrent_requests() -> usize {
+    16
 }
 
 fn default_passthrough_paths() -> Vec<String> {
@@ -632,6 +639,12 @@ pub struct OnnxStageConfig {
     /// What to do with input longer than `max_windows`. Default: `"block"`.
     #[serde(default)]
     pub on_oversize: OnOversize,
+    /// Most requests waiting for a free session at once. A request that
+    /// finds the queue full is handled by `on_error`: with `"allow"` the
+    /// stage is skipped for it, with `"block"` it is answered `503`
+    /// `overloaded` with `Retry-After: 1`. Default: `4`; `0` means no limit.
+    #[serde(default = "default_max_queued_requests")]
+    pub max_queued_requests: usize,
 }
 
 impl Default for OnnxStageConfig {
@@ -645,6 +658,7 @@ impl Default for OnnxStageConfig {
             on_error: None,
             max_windows: default_max_windows(),
             on_oversize: OnOversize::Block,
+            max_queued_requests: default_max_queued_requests(),
         }
     }
 }
@@ -682,6 +696,12 @@ pub struct ToxicityStageConfig {
     /// What to do with input longer than `max_windows`. Default: `"block"`.
     #[serde(default)]
     pub on_oversize: OnOversize,
+    /// Most requests waiting for a free session at once. A request that
+    /// finds the queue full is handled by `on_error`: with `"allow"` the
+    /// stage is skipped for it, with `"block"` it is answered `503`
+    /// `overloaded` with `Retry-After: 1`. Default: `4`; `0` means no limit.
+    #[serde(default = "default_max_queued_requests")]
+    pub max_queued_requests: usize,
 }
 
 impl Default for ToxicityStageConfig {
@@ -696,6 +716,7 @@ impl Default for ToxicityStageConfig {
             on_error: None,
             max_windows: default_max_windows(),
             on_oversize: OnOversize::Block,
+            max_queued_requests: default_max_queued_requests(),
         }
     }
 }
@@ -705,6 +726,9 @@ fn default_threshold() -> f32 {
 }
 fn default_max_windows() -> usize {
     16
+}
+fn default_max_queued_requests() -> usize {
+    4
 }
 
 /// What an ONNX stage does with input longer than its `max_windows`.

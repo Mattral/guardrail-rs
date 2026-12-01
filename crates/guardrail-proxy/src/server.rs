@@ -61,8 +61,21 @@ pub async fn run_server(config: Arc<ConfigHandle>) -> anyhow::Result<ServerHandl
         .build()?;
 
     let admission = match cfg.server.max_concurrent_requests {
-        0 => None,
-        n => Some(Arc::new(tokio::sync::Semaphore::new(n))),
+        0 => {
+            tracing::info!(
+                max_concurrent_requests = 0,
+                "no limit on requests in flight (server.max_concurrent_requests = 0)"
+            );
+            None
+        }
+        n => {
+            tracing::info!(
+                max_concurrent_requests = n,
+                max_body_size_bytes = cfg.server.max_body_size_bytes,
+                "requests in flight are limited; more get 503 overloaded"
+            );
+            Some(Arc::new(tokio::sync::Semaphore::new(n)))
+        }
     };
     let state = Arc::new(AppState {
         config,

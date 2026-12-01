@@ -598,6 +598,90 @@ about one core's rate per thread means separate cores, about half means
 SMT pairs. Run one
 configuration per process, so the memory figures belong to that row.
 
+### Memory per request in flight
+
+How much memory requests in flight hold, which `server.max_concurrent_requests`
+(default 16) bounds. `contrib/load-test/memory_in_flight.py` starts the
+release binary on 2 logical CPUs (`taskset -c 0-1`, so both ONNX stages get
+one session each with `intra_threads = 2`), a mock upstream, and sends N
+requests at once in waves. Memory is the proxy's resident set: the peak of
+each wave (VmHWM, reset before it), and the idle figure after warm-up. One
+local run per row, 2026-12-01, glibc's allocator; bodies fill
+`max_body_size_bytes` (10 MiB unless stated). The `image` body is a short
+message with a base64 image filling the cap: no stage tokenizes it, so it is
+forwarded upstream, which here answers after 2 s, so all N are held at
+once. The `text` body is one user message filling the cap, which the
+ONNX stages refuse as oversize (`403`).
+
+**First wave.** Peak rise over idle:
+
+| N at once | `text`, both ONNX stages | `image`, both ONNX stages | `image`, default stages |
+|---:|---:|---:|---:|
+| 1 | 32–56 MiB | 20–40 MiB | |
+| 4 | 205 MiB | 163–173 MiB | |
+| 8 | 255 MiB | 335–336 MiB | 325 MiB |
+| 16 | 333 MiB | 665–676 MiB | 652–668 MiB |
+| 32 | 560 MiB | 1343 MiB | 1287–1315 MiB |
+| 64 | 1013 MiB | 2261 MiB | 2633 MiB |
+
+A forwarded 10 MiB request holds about 41 MiB, 4.1 times its body (the raw
+body, the parsed request, the body written back for the upstream, and the
+client's copy). The `text` requests are refused within 0.1–3 s, so fewer of
+them overlap. Idle memory was 17–37 MiB with the default stages and
+1.59–1.69 GB with both ONNX stages.
+
+**Repeated waves.** Freed memory stays with the allocator, so later waves
+start higher. Peak resident memory, `image` bodies, 30 waves:
+
+| | idle | wave 1 | wave 5 | wave 30 | highest | slope, waves 5–30 |
+|---|---:|---:|---:|---:|---:|---:|
+| default stages, 16 at once | 27 MiB | 695 MiB | 866 MiB | 906 MiB | 916 MiB | 0.4 MiB/wave |
+| default stages, 32 at once | 37 MiB | 1324 MiB | 1675 MiB | 1816 MiB | 1876 MiB | 4.0 MiB/wave |
+| both ONNX stages, 4 at once | 1668 MiB | 1840 MiB | 1840 MiB | 1860 MiB | 1880 MiB | 0.7 MiB/wave |
+| both ONNX stages, 16 at once | 1663 MiB | 2328 MiB | 2478 MiB | 2558 MiB | 2578 MiB | 2.9 MiB/wave |
+
+The slope is a least-squares fit to waves 5–30; wave-to-wave noise is
+±20–50 MiB. 30 waves don't show where it stops.
+
+**Body cap.** Default stages, `image` bodies at the cap, 10 waves:
+
+| `max_body_size_bytes` | N | first wave, per request | highest over 10 waves, per request | highest over idle |
+|---:|---:|---:|---:|---:|
+| 1 MiB | 32 / 64 | 4.3 / 4.4 × body | 5.4 / 5.5 × body | 172 / 350 MiB |
+| 2 MiB | 32 / 64 | 4.2 / 4.3 × body | 5.0 / 5.2 × body | 317 / 667 MiB |
+| 4 MiB | 32 / 64 | 4.2 / 4.1 × body | 5.3 / 5.5 × body | 678 / 1416 MiB |
+
+Memory is proportional to the body cap, with no per-request overhead large
+enough to show. This is where the sizing rule
+`(RAM − idle) / (6 × max_body_size_bytes)` in
+[configuration](configuration.md#sizing-the-limits) comes from: 5.5 times
+the body, rounded up.
+
+**Small requests.** One-line messages, default stages, upstream answering
+after 5 s: 64, 256 and 1024 at once raised the peak by 3, 12 and 47 MiB,
+about 45 KiB per request.
+
+**Releasing a place when the response starts.** Both ONNX stages, 8 `image`
+requests whose responses stream for 8 s (`--stream --upstream sse:8 --wave2`).
+Once all 8 responses had started, 8 more were sent while the first 8 were
+still streaming. The first wave raised the peak by 274 MiB; with the second
+on top, the total was 294 MiB (3 waves: 294, 60 and 60 MiB in all, of which
+the second wave added 20, 0 and 30). A request's body memory is freed when
+its response starts, so a place can be given back then.
+
+```bash
+cargo build --release -p guardrail-cli --features onnx
+# one row: 16 at once, default stages, 30 waves
+python3 -I contrib/load-test/memory_in_flight.py --n 16 --kind image \
+    --upstream delay:2 --cpus 0-1 --onnx 0 --repeat 30
+# body cap 4 MiB
+python3 -I contrib/load-test/memory_in_flight.py --n 64 --kind image \
+    --upstream delay:2 --cpus 0-1 --onnx 0 --body-mib 4 --repeat 10
+# release at response start, both ONNX stages
+python3 -I contrib/load-test/memory_in_flight.py --n 8 --kind image \
+    --upstream sse:8 --stream --wave2 --cpus 0-1 --repeat 3
+```
+
 ### Full pipeline: measured, gated, and passing (single-run snapshot)
 
 Unlike the classifier microbenchmarks above, `guardrail-test-suite/benches/pipeline.rs`
