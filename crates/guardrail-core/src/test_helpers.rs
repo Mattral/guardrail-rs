@@ -96,6 +96,21 @@ impl Stage for ErrorStage {
     }
 }
 
+/// A stage whose wait queue is always full
+/// ([`crate::pipeline::StageOverloaded`]).
+pub struct OverloadedStage;
+
+#[async_trait::async_trait]
+impl Stage for OverloadedStage {
+    fn name(&self) -> &'static str {
+        "overloaded_stage"
+    }
+
+    async fn evaluate(&self, _req: &GuardrailRequest) -> Result<Decision, GuardrailError> {
+        Err(crate::pipeline::StageOverloaded { limit: 4 }.into_error(self.name()))
+    }
+}
+
 /// A stage that always reports its input as too long to check
 /// ([`crate::pipeline::InputTooLong`]), resolved with the given action.
 pub struct TooLongStage(pub crate::pipeline::OversizeAction);

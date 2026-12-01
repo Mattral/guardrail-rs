@@ -22,10 +22,11 @@
 use guardrail_core::{
     decision::{BlockCode, Decision},
     error::GuardrailError,
-    pipeline::{InputTooLong, OversizeAction, OversizeReason, Stage},
+    pipeline::{InputTooLong, OversizeAction, OversizeReason, Stage, StageOverloaded},
     request::{GuardrailRequest, Role},
 };
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 /// Longest token sequence sent to the model in one inference, special tokens
@@ -134,6 +135,13 @@ impl Default for OnnxRuntimeOptions {
     }
 }
 
+/// Default for the most requests that wait for a session at once, per
+/// stage. Measured on 2 CPUs with both stages (one session each), a waiting
+/// short request adds about 0.45 s, so 4 bound the extra wait at about
+/// 1.8 s there. A request that finds the queue full gets
+/// [`StageOverloaded`]. Change with `with_max_queued`; `0` means no limit.
+pub const DEFAULT_MAX_QUEUED: usize = 4;
+
 /// Default threads ONNX Runtime uses inside one inference. Two cut the
 /// latency of one request by about 40% against one, and split a machine's
 /// threads into half as many sessions, each a copy of the model.
@@ -188,6 +196,8 @@ pub(crate) struct SessionPool {
     /// blocked threads.
     permits: Arc<tokio::sync::Semaphore>,
     size: usize,
+    /// Requests waiting in [`SessionPool::reserve`] right now.
+    queued: AtomicUsize,
 }
 
 impl SessionPool {
@@ -211,17 +221,32 @@ impl SessionPool {
             returned: Condvar::new(),
             permits: Arc::new(tokio::sync::Semaphore::new(options.sessions)),
             size: options.sessions,
+            queued: AtomicUsize::new(0),
         }))
     }
 
-    /// Wait for a free slot. Hold the permit while using a session from
-    /// [`SessionPool::checkout`].
-    async fn reserve(&self) -> tokio::sync::OwnedSemaphorePermit {
-        self.permits
+    /// Take a free slot, or wait for one if fewer than `max_queued`
+    /// requests are already waiting (`0`: no limit). Hold the permit while
+    /// using a session from [`SessionPool::checkout`].
+    async fn reserve(
+        &self,
+        max_queued: usize,
+    ) -> Result<tokio::sync::OwnedSemaphorePermit, StageOverloaded> {
+        if let Ok(permit) = self.permits.clone().try_acquire_owned() {
+            return Ok(permit);
+        }
+        // Counted until this future finishes or is dropped (a stage
+        // timeout drops it).
+        let waiting = Waiting::join(&self.queued);
+        if max_queued != 0 && waiting.position > max_queued {
+            return Err(StageOverloaded { limit: max_queued });
+        }
+        Ok(self
+            .permits
             .clone()
             .acquire_owned()
             .await
-            .expect("the pool's semaphore is never closed")
+            .expect("the pool's semaphore is never closed"))
     }
 
     /// Take an idle session, blocking until one is returned. With a permit
@@ -239,6 +264,26 @@ impl SessionPool {
             }
             idle = self.returned.wait(idle).unwrap_or_else(|p| p.into_inner());
         }
+    }
+}
+
+/// One request counted in [`SessionPool::queued`] until dropped.
+struct Waiting<'a> {
+    queued: &'a AtomicUsize,
+    /// Requests waiting, this one included, when it joined.
+    position: usize,
+}
+
+impl<'a> Waiting<'a> {
+    fn join(queued: &'a AtomicUsize) -> Self {
+        let position = queued.fetch_add(1, Ordering::SeqCst) + 1;
+        Self { queued, position }
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.queued.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -288,6 +333,7 @@ async fn score_in_pool(
     tokenizer: &Arc<tokenizers::Tokenizer>,
     text: String,
     limit: WindowLimit,
+    max_queued: usize,
     score: fn(&[f32]) -> Result<f32, GuardrailError>,
 ) -> Result<f32, GuardrailError> {
     // Before taking a slot, so that input over the limit never waits for a
@@ -297,7 +343,10 @@ async fn score_in_pool(
         .await
         .map_err(internal)??;
 
-    let permit = pool.reserve().await;
+    let permit = pool
+        .reserve(max_queued)
+        .await
+        .map_err(|full| full.into_error(stage))?;
     let pool = pool.clone();
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
@@ -460,6 +509,8 @@ pub struct OnnxInjectionClassifier {
     log_only: bool,
     /// Most input scored, and what happens to longer input.
     limit: WindowLimit,
+    /// Most requests waiting for a session at once; `0`: no limit.
+    max_queued: usize,
 }
 
 impl std::fmt::Debug for OnnxInjectionClassifier {
@@ -521,6 +572,7 @@ impl OnnxInjectionClassifier {
             threshold,
             log_only: false,
             limit: WindowLimit::default(),
+            max_queued: DEFAULT_MAX_QUEUED,
         })
     }
 
@@ -544,6 +596,21 @@ impl OnnxInjectionClassifier {
     pub fn with_max_windows(mut self, max_windows: usize) -> Self {
         self.limit.max_windows = max_windows.max(1);
         self
+    }
+
+    /// Most requests that wait for a session at once (default
+    /// [`DEFAULT_MAX_QUEUED`]). A request that finds this many waiting
+    /// returns [`StageOverloaded`], which the pipeline resolves with the
+    /// stage's fail mode. `0` means no limit.
+    #[must_use]
+    pub fn with_max_queued(mut self, max_queued: usize) -> Self {
+        self.max_queued = max_queued;
+        self
+    }
+
+    /// Most requests that wait for a session at once; `0`: no limit.
+    pub fn max_queued(&self) -> usize {
+        self.max_queued
     }
 
     /// What to do with input longer than `max_windows` windows: block it
@@ -599,6 +666,7 @@ impl Stage for OnnxInjectionClassifier {
             &self.tokenizer,
             text,
             self.limit,
+            self.max_queued,
             two_class_score,
         )
         .await?;
@@ -653,6 +721,8 @@ pub struct ToxicityClassifier {
     scan_roles: Vec<Role>,
     /// Most input scored, and what happens to longer input.
     limit: WindowLimit,
+    /// Most requests waiting for a session at once; `0`: no limit.
+    max_queued: usize,
 }
 
 impl std::fmt::Debug for ToxicityClassifier {
@@ -703,6 +773,7 @@ impl ToxicityClassifier {
             log_only: false,
             scan_roles: vec![Role::User],
             limit: WindowLimit::default(),
+            max_queued: DEFAULT_MAX_QUEUED,
         })
     }
 
@@ -726,6 +797,21 @@ impl ToxicityClassifier {
     pub fn with_max_windows(mut self, max_windows: usize) -> Self {
         self.limit.max_windows = max_windows.max(1);
         self
+    }
+
+    /// Most requests that wait for a session at once (default
+    /// [`DEFAULT_MAX_QUEUED`]). A request that finds this many waiting
+    /// returns [`StageOverloaded`], which the pipeline resolves with the
+    /// stage's fail mode. `0` means no limit.
+    #[must_use]
+    pub fn with_max_queued(mut self, max_queued: usize) -> Self {
+        self.max_queued = max_queued;
+        self
+    }
+
+    /// Most requests that wait for a session at once; `0`: no limit.
+    pub fn max_queued(&self) -> usize {
+        self.max_queued
     }
 
     /// What to do with input longer than `max_windows` windows: block it
@@ -778,6 +864,7 @@ impl Stage for ToxicityClassifier {
             &self.tokenizer,
             text,
             self.limit,
+            self.max_queued,
             toxicity_score,
         )
         .await?;
@@ -862,13 +949,74 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn test_permits_bound_concurrent_inference() {
         let pool = fixture_pool(2);
-        let p1 = pool.reserve().await;
-        let _p2 = pool.reserve().await;
+        let p1 = pool.reserve(0).await.unwrap();
+        let _p2 = pool.reserve(0).await.unwrap();
         // Both permits are taken: a third reservation has to wait.
-        let pending = tokio::time::timeout(std::time::Duration::from_millis(50), pool.reserve());
+        let pending = tokio::time::timeout(std::time::Duration::from_millis(50), pool.reserve(0));
         assert!(pending.await.is_err());
         drop(p1);
-        let _p3 = pool.reserve().await;
+        let _p3 = pool.reserve(0).await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn test_reserve_refuses_once_the_queue_is_full() {
+        let pool = fixture_pool(1);
+        let held = pool.reserve(2).await.unwrap();
+        // Two may wait; the third is refused at once.
+        let w1 = tokio::spawn({
+            let pool = pool.clone();
+            async move { pool.reserve(2).await.map(drop) }
+        });
+        let w2 = tokio::spawn({
+            let pool = pool.clone();
+            async move { pool.reserve(2).await.map(drop) }
+        });
+        while pool.queued.load(Ordering::SeqCst) < 2 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(
+            pool.reserve(2).await.unwrap_err(),
+            StageOverloaded { limit: 2 }
+        );
+        // With no limit, it would wait.
+        let unlimited = tokio::time::timeout(Duration::from_millis(50), pool.reserve(0));
+        assert!(unlimited.await.is_err());
+        assert_eq!(
+            pool.queued.load(Ordering::SeqCst),
+            2,
+            "a dropped wait is no longer counted"
+        );
+        drop(held);
+        w1.await.unwrap().unwrap();
+        w2.await.unwrap().unwrap();
+        assert_eq!(pool.queued.load(Ordering::SeqCst), 0);
+    }
+
+    /// A full queue reaches the pipeline as `StageOverloaded`, named after
+    /// the stage.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn test_full_queue_is_reported_by_the_stage() {
+        let stage = OnnxInjectionClassifier::load_with_options(
+            fixture("keyword_2class.onnx"),
+            fixture("tokenizer.json"),
+            0.85,
+            one_session(),
+        )
+        .unwrap()
+        .with_max_queued(1);
+        let _busy = stage.pool.reserve(0).await.unwrap();
+        let _waiting = Waiting::join(&stage.pool.queued);
+        let err = tokio::time::timeout(
+            Duration::from_secs(5),
+            stage.evaluate(&user_request("hello there".into())),
+        )
+        .await
+        .expect("a full queue answers at once")
+        .unwrap_err();
+        assert_eq!(
+            err.stage_overloaded(),
+            Some(("onnx_injection", &StageOverloaded { limit: 1 }))
+        );
     }
 
     fn fixture(name: &str) -> std::path::PathBuf {
@@ -924,13 +1072,13 @@ mod tests {
         .with_max_windows(1);
         let req = user_request(oversize_text());
 
-        let _busy = injection.pool.reserve().await;
+        let _busy = injection.pool.reserve(0).await.unwrap();
         let result = tokio::time::timeout(Duration::from_secs(5), injection.evaluate(&req))
             .await
             .expect("onnx_injection: oversize input waited for a session");
         assert!(result.unwrap_err().input_too_long().is_some());
 
-        let _busy = toxicity.pool.reserve().await;
+        let _busy = toxicity.pool.reserve(0).await.unwrap();
         let result = tokio::time::timeout(Duration::from_secs(5), toxicity.evaluate(&req))
             .await
             .expect("toxicity: oversize input waited for a session");

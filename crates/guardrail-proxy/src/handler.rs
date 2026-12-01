@@ -167,6 +167,29 @@ pub(crate) async fn handle_request(
     Ok(response)
 }
 
+/// The response to a pipeline that returned `Err`. A fail-closed stage
+/// whose wait queue was full gets `503 overloaded`, counted under the
+/// stage's name and audited with `record`; anything else is unexpected (the
+/// pipeline resolves other stage errors itself) and gets a `500`.
+fn pipeline_error_reply(
+    metrics: &Metrics,
+    error: &guardrail_core::GuardrailError,
+    record: AuditRecord,
+) -> Response<ProxyBody> {
+    let Some((stage, _)) = error.stage_overloaded() else {
+        tracing::error!(error = %error, "pipeline evaluation failed unexpectedly");
+        return reply(internal_error_response());
+    };
+    metrics
+        .overload_rejections_total
+        .with_label_values(&[stage])
+        .inc();
+    record.with_stage(stage).emit();
+    reply(overloaded_response(
+        "a classifier stage has as many requests waiting as it is configured to; retry shortly",
+    ))
+}
+
 /// A place under `server.max_concurrent_requests`, or the `503` to send
 /// when there is none. `Ok(None)` when there is no limit.
 fn take_place(
@@ -183,18 +206,17 @@ fn take_place(
                 .overload_rejections_total
                 .with_label_values(&["proxy"])
                 .inc();
-            Err(Box::new(reply(overloaded_response())))
+            crate::audit::OverloadRecord::new("proxy").emit();
+            Err(Box::new(reply(overloaded_response(
+                "the proxy is handling as many requests as it is configured to; retry shortly",
+            ))))
         }
     }
 }
 
 /// `503` with code `overloaded` and `Retry-After: 1`.
-fn overloaded_response() -> Response<Full<Bytes>> {
-    let mut response = error_response(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "the proxy is handling as many requests as it is configured to; retry shortly",
-        "overloaded",
-    );
+fn overloaded_response(message: &str) -> Response<Full<Bytes>> {
+    let mut response = error_response(StatusCode::SERVICE_UNAVAILABLE, message, "overloaded");
     response
         .headers_mut()
         .insert(hyper::header::RETRY_AFTER, HeaderValue::from_static("1"));
@@ -383,21 +405,31 @@ async fn proxy_request(
     let pipeline_start = Instant::now();
     let metrics_for_observer = state.metrics.clone();
     let mut failed_open_stages: Vec<String> = Vec::new();
+    let mut skipped_queue_full: Vec<String> = Vec::new();
+    // The audit record if a stage's queue turns the request away, made
+    // before the pipeline takes the request.
+    let overload_record = AuditRecord::overloaded(&guardrail_req);
     let (decision, final_req) = match pipeline
         .run_with_events(guardrail_req, |event| {
-            observe_stage_event(&metrics_for_observer, event, &mut failed_open_stages);
+            observe_stage_event(
+                &metrics_for_observer,
+                event,
+                &mut failed_open_stages,
+                &mut skipped_queue_full,
+            );
         })
         .await
     {
         Ok(result) => result,
         Err(e) => {
-            // Stage errors never get here: the pipeline resolves them with
-            // each stage's fail mode (`on_error`) and returns a decision.
-            // `Pipeline::run_with_events` doesn't return `Err` today; if it
-            // ever does, the request was consumed and can't be forwarded, so
-            // the only safe answer is an error response.
-            tracing::error!(error = %e, "pipeline evaluation failed unexpectedly");
-            return reply(internal_error_response());
+            let record = overload_record
+                .with_latencies(
+                    pipeline_start.elapsed().as_secs_f64() * 1000.0,
+                    start.elapsed().as_secs_f64() * 1000.0,
+                )
+                .with_failed_open_stages(failed_open_stages)
+                .with_skipped_queue_full_stages(skipped_queue_full);
+            return pipeline_error_reply(&state.metrics, &e, record);
         }
     };
     request_span.record("decision", decision.name());
@@ -427,6 +459,7 @@ async fn proxy_request(
                 total_elapsed_ms,
             )
             .with_failed_open_stages(failed_open_stages)
+            .with_skipped_queue_full_stages(skipped_queue_full)
             .emit();
 
             state
@@ -493,6 +526,7 @@ async fn proxy_request(
                 total_elapsed_ms,
             )
             .with_failed_open_stages(failed_open_stages)
+            .with_skipped_queue_full_stages(skipped_queue_full)
             .emit();
 
             if is_redact {
@@ -813,11 +847,32 @@ fn record_redaction_skipped(state: &AppState, reason: &'static str) {
 /// resolved it. Stages that failed open are appended to `failed_open` for
 /// the request's audit record. Input too long for a stage is counted in
 /// `guardrail_stage_oversize_total`.
-fn observe_stage_event(metrics: &Metrics, event: &StageEvent, failed_open: &mut Vec<String>) {
+fn observe_stage_event(
+    metrics: &Metrics,
+    event: &StageEvent,
+    failed_open: &mut Vec<String>,
+    skipped_queue_full: &mut Vec<String>,
+) {
     metrics
         .stage_duration_seconds
         .with_label_values(&[event.stage])
         .observe(event.elapsed.as_secs_f64());
+
+    let queue_full = match event.outcome {
+        StageOutcome::OverloadSkipped => {
+            skipped_queue_full.push(event.stage.to_string());
+            Some("skipped")
+        }
+        StageOutcome::OverloadRejected => Some("rejected"),
+        _ => None,
+    };
+    if let Some(outcome) = queue_full {
+        metrics
+            .stage_queue_full_total
+            .with_label_values(&[event.stage, outcome])
+            .inc();
+        return;
+    }
 
     let oversize = match event.outcome {
         StageOutcome::OversizeAllowed(reason) => Some(("allowed", reason)),
@@ -956,7 +1011,7 @@ mod tests {
         let mut failed_open = Vec::new();
         let (decision, _) = pipeline
             .run_with_events(clean_request(), |e| {
-                observe_stage_event(&metrics, e, &mut failed_open)
+                observe_stage_event(&metrics, e, &mut failed_open, &mut Vec::new())
             })
             .await
             .unwrap();
@@ -986,7 +1041,7 @@ mod tests {
         let mut failed_open = Vec::new();
         let (decision, _) = pipeline
             .run_with_events(clean_request(), |e| {
-                observe_stage_event(&metrics, e, &mut failed_open)
+                observe_stage_event(&metrics, e, &mut failed_open, &mut Vec::new())
             })
             .await
             .unwrap();
@@ -1029,7 +1084,7 @@ mod tests {
             let mut failed_open = Vec::new();
             pipeline
                 .run_with_events(clean_request(), |e| {
-                    observe_stage_event(&metrics, e, &mut failed_open)
+                    observe_stage_event(&metrics, e, &mut failed_open, &mut Vec::new())
                 })
                 .await
                 .unwrap();
@@ -1051,7 +1106,7 @@ mod tests {
             elapsed: std::time::Duration::ZERO,
             outcome: StageOutcome::OversizeBlocked(OversizeReason::Unmeasured),
         };
-        observe_stage_event(&metrics, &event, &mut Vec::new());
+        observe_stage_event(&metrics, &event, &mut Vec::new(), &mut Vec::new());
         assert_eq!(count("blocked", "unmeasured"), 1);
         assert_eq!(count("blocked", "over_limit"), 1);
         assert_eq!(
@@ -1061,6 +1116,77 @@ mod tests {
                 .get(),
             0
         );
+    }
+
+    #[tokio::test]
+    async fn test_full_stage_queue_is_counted_by_outcome() {
+        use guardrail_core::pipeline::{FailMode, PipelineBuilder};
+        use guardrail_core::test_helpers::{clean_request, OverloadedStage};
+
+        let metrics = Metrics::new();
+        let skipping = PipelineBuilder::default()
+            .stage_with_fail_mode(OverloadedStage, FailMode::Open)
+            .build();
+        let (mut failed_open, mut skipped) = (Vec::new(), Vec::new());
+        let (decision, _) = skipping
+            .run_with_events(clean_request(), |e| {
+                observe_stage_event(&metrics, e, &mut failed_open, &mut skipped)
+            })
+            .await
+            .unwrap();
+        assert_eq!(decision, Decision::Allow);
+        assert!(failed_open.is_empty(), "a full queue is not a stage error");
+        assert_eq!(skipped, vec!["overloaded_stage".to_string()]);
+
+        let rejecting = PipelineBuilder::default()
+            .stage_with_fail_mode(OverloadedStage, FailMode::Closed)
+            .build();
+        let (mut failed_open, mut skipped) = (Vec::new(), Vec::new());
+        let err = rejecting
+            .run_with_events(clean_request(), |e| {
+                observe_stage_event(&metrics, e, &mut failed_open, &mut skipped)
+            })
+            .await
+            .unwrap_err();
+        assert!(skipped.is_empty());
+
+        let count = |outcome| {
+            metrics
+                .stage_queue_full_total
+                .with_label_values(&["overloaded_stage", outcome])
+                .get()
+        };
+        assert_eq!(count("skipped"), 1);
+        assert_eq!(count("rejected"), 1);
+
+        let response =
+            pipeline_error_reply(&metrics, &err, AuditRecord::overloaded(&clean_request()));
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.headers()[hyper::header::RETRY_AFTER], "1");
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["error"]["code"], "overloaded");
+        assert_eq!(
+            metrics
+                .overload_rejections_total
+                .with_label_values(&["overloaded_stage"])
+                .get(),
+            1
+        );
+        assert!(metrics.render().unwrap().contains(
+            r#"guardrail_stage_queue_full_total{outcome="skipped",stage="overloaded_stage"} 1"#
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_other_pipeline_errors_are_internal_errors() {
+        use guardrail_core::test_helpers::clean_request;
+        let response = pipeline_error_reply(
+            &Metrics::new(),
+            &guardrail_core::GuardrailError::Internal("boom".into()),
+            AuditRecord::overloaded(&clean_request()),
+        );
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 
     #[test]

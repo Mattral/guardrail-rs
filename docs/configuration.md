@@ -20,7 +20,40 @@ configuration in place.
 | `max_body_size_bytes` | integer | `10485760` (10 MiB) | Maximum accepted client request body size. Larger bodies receive `413 Payload Too Large`. Requests with images or documents inline (base64) need room for them. Enforced while reading: the proxy stops reading at the limit, and rejects a `Content-Length` over it without reading at all. |
 
 | `passthrough_paths` | array of strings | `["GET /v1/models", "GET /v1/models/*"]` | Routes forwarded upstream **without scanning**, as `"METHOD /path"`; a path ending in `/*` also matches everything under it. Their responses still go through response redaction. Only list routes whose request bodies don't need checking. |
-| `max_concurrent_requests` | integer | `0` (no limit) | Most scanned and passthrough requests handled at once (`/healthz` and `/metrics` don't count). Over the limit, a request is answered `503` with code `overloaded` and `Retry-After: 1` before its body is read, so the limit also bounds the memory held by request bodies (up to this many times `max_body_size_bytes`). A request holds its place until its response starts. Counted in `guardrail_overload_rejections_total{limit="proxy"}`. Read once at startup; a SIGHUP reload doesn't change it. |
+| `max_concurrent_requests` | integer | `16` | Most scanned and passthrough requests handled at once (`/healthz` and `/metrics` don't count). Over the limit, a request is answered `503` with code `overloaded` and `Retry-After: 1` before its body is read, so the limit also bounds the memory held by request bodies. A request holds its place until its response starts: a streamed response goes on after that without one. `0` means no limit. Counted in `guardrail_overload_rejections_total{limit="proxy"}` and recorded in the audit log. The effective limit is logged at startup. Read once at startup; a SIGHUP reload doesn't change it. See [sizing the limits](#sizing-the-limits). |
+
+### Sizing the limits
+
+Measured on 2 CPUs ([benchmarks](benchmarks.md#memory-per-request-in-flight)),
+each request in flight holds about 4.2 times its body at the first peak.
+Over repeated waves the peak reaches 5–5.5 times its body within about 5
+waves, and from wave 5 to wave 30 still rose by 0.4–4 MiB per wave
+(least-squares slope; freed memory stays with the allocator). A rough size
+for the limit:
+
+```text
+max_concurrent_requests ≈ (RAM − idle memory) / (6 × max_body_size_bytes)
+```
+
+Idle memory is about 20–40 MiB with the default stages and about 1.66 GB
+with both ONNX stages loaded (one session each). For a 2 GB machine with
+the default stages:
+
+| `max_body_size_bytes` | `max_concurrent_requests` |
+|---:|---:|
+| 10 MiB (default) | 25 |
+| 4 MiB | 64 |
+| 2 MiB | 128 |
+| 1 MiB | 256 |
+
+The default, 16, sits under the 10 MiB row: in the measurement, 16 at once
+reached 0.92 GB after 30 waves. A lower body cap allows a higher limit, but
+refuses larger requests: at 4 MiB, an inline (base64) image over about 3 MB
+doesn't fit. With both ONNX stages on a 2 GB machine, set
+`max_concurrent_requests = 4` (measured peak about 1.88 GB). Requests with
+small bodies hold little memory (about 45 KiB each while they wait on the
+upstream), but each holds a place for the whole upstream call, so a slow
+upstream reaches the limit sooner.
 
 `server.host` and `server.port` are combined into a socket address via
 `ServerConfig::listen_addr()` (`"<host>:<port>"`).
@@ -143,6 +176,7 @@ see [`docs/onnx-models.md`](onnx-models.md).
 | `on_error` | `"allow"` \| `"block"` | unset (uses `pipeline.on_error`) | What to do if inference fails on a request. Overrides `pipeline.on_error` for this stage only. A model that fails to *load* is a startup error, not an inference error: the proxy refuses to start (or a reload is rejected) regardless of this setting. |
 | `max_windows` | integer ≥ 1 | `16` | Most windows of 512 tokens (overlapping by 128) scored per request; 16 covers 6,272 tokens. Each window is one inference, so this bounds the cost of one request: for the DeBERTa injection model, 16 windows hold a session for about 12 s with `intra_threads = 2` (21 s with 1), and longer when other requests are running. Lowering it doesn't make a stall harder to cause, because the cost is per window, and it refuses longer legitimate input; see [long input](threat-model.md#long-input-to-the-onnx-stages). |
 | `on_oversize` | `"block"` \| `"allow"` | `"block"` | What to do with input longer than `max_windows`. `"block"` answers `403` with code `input_too_long_for_classifier`. `"allow"` forwards it without this stage's check (logged at `warn`). Both are counted in `guardrail_stage_oversize_total{stage, outcome, reason}`. Input longer than the stage tokenizes (32 bytes per token the limit covers) is oversize even when that part fits, with `reason="unmeasured"`. Separate from `on_error`. See [Long input](onnx-models.md). |
+| `max_queued_requests` | integer | `4` | Most requests waiting for a free session in this stage at once; `0` means no limit. A request that finds the queue full is handled by `on_error`: with `"allow"` (the default) **the stage is skipped for that request**, which goes on without its check; with `"block"` it is answered `503` with code `overloaded` and `Retry-After: 1`. Both are counted in `guardrail_stage_queue_full_total{stage, outcome}` (`"skipped"` or `"rejected"`), rejections also in `guardrail_overload_rejections_total{limit="<stage>"}`, and the audit record says which stages were skipped. The extra wait is at most about this many times the time one request takes in the model on your hardware: on 2 CPUs with both stages, about 0.45 s for a short request, so about 1.8 s at the default. Faster machines can raise it. Logged at startup and on reload. |
 
 `[stages.toxicity]` additionally supports:
 
@@ -361,6 +395,15 @@ When a stage errored and failed open (`on_error = "allow"`), the record also
 has `"failed_open_stages": ["toxicity"]`: the request went upstream without
 that stage's check. The field is omitted when every stage ran normally. See
 also the `guardrail_pipeline_errors_total` metric.
+
+When an ONNX stage's wait queue was full and the stage fails open, the record
+has `"skipped_queue_full_stages": ["toxicity"]` (omitted when empty; see
+`guardrail_stage_queue_full_total`). A request turned away with `503
+overloaded` gets a record with `"decision": "reject"` and `"code":
+"overloaded"`: by a fail-closed stage's full queue, the full record above
+with `"stage"` naming it; by `server.max_concurrent_requests`, before its
+body is read, a short one with only `timestamp`, `request_id`, `decision`,
+`code` and `"limit": "proxy"`.
 
 ## Validation errors
 

@@ -237,10 +237,13 @@ block longer input with `input_too_long_for_classifier` unless
 `on_oversize = "allow"`. These are basic limits: guardrail-rs is not designed to defend against
 volumetric DoS, and there is no per-client rate limiting. Each request's
 body is held in memory while it is scanned, so memory grows with the number
-of requests in flight: 32 at once with 10 MiB bodies raised it by about
-1.5 GB with the default stages. `server.max_concurrent_requests` caps the
-requests in flight (off by default): over it, a request gets `503` with
-`Retry-After` before its body is read. A reverse proxy or WAF in front of
+of requests in flight: each request with a 10 MiB body holds about
+41 MiB at the first peak and 5–5.5 times its body over repeated waves
+([benchmarks](benchmarks.md#memory-per-request-in-flight)).
+`server.max_concurrent_requests` caps the requests in flight (16 by
+default, under 1 GB at 10 MiB bodies): over it, a request gets `503` with
+`Retry-After` before its body is read, and the rejection is counted and
+audited. A reverse proxy or WAF in front of
 guardrail-rs is still recommended in public deployments, for per-client
 limits.
 
@@ -287,9 +290,19 @@ keeps the pool just as busy with twice as many requests of half the size,
 for the same bytes per second. Meanwhile every legitimate request between
 the new limit and the old one is refused: at `max_windows = 8`, input of
 3,200–6,272 tokens gets `403 input_too_long_for_classifier` (or skips the
-check with `on_oversize = "allow"`). The default stays at 16. What would
-bound this is admission control in front of each pool (a bounded wait,
-then `503` with `Retry-After`), which guardrail-rs doesn't have yet.
+check with `on_oversize = "allow"`). The default stays at 16.
+
+**Each pool has a bounded queue.** `max_queued_requests` (4 by default)
+caps the requests waiting for a session in each ONNX stage. A request that
+finds the queue full is handled by the stage's `on_error`. With the
+default `"allow"`, **the stage is skipped for that request**, so under load
+the ML checks can be bypassed; `guardrail_stage_queue_full_total{outcome="skipped"}`
+and the audit field `skipped_queue_full_stages` show when that happens.
+With `on_error = "block"` the request gets `503 overloaded` with
+`Retry-After` instead. The queue counts requests, not windows: 4 queued
+16-window requests still hold every other request back for tens of
+seconds. A limit weighted by window count is on the
+[roadmap](roadmap.md).
 
 Input over the limit is resolved by `on_oversize` without running the
 model, and without taking a session. It is tokenized first, and never
@@ -374,8 +387,10 @@ about 0.45 GB for 8 of these, 0.9 GB for 16 and 1.5 GB for 32.
 For a deployment that accepts traffic it doesn't trust:
 
 1. **Limit requests in the proxy and in front of it.**
-   `server.max_concurrent_requests` caps the requests in flight, and with
-   them the ML queues and body memory. A per-client limit on concurrent
+   `server.max_concurrent_requests` caps the requests in flight and body
+   memory, and `max_queued_requests` the wait in front of each ONNX stage;
+   set `on_error = "block"` on the ONNX stages if a check must never be
+   skipped under load. A per-client limit on concurrent
    requests or request rate at a reverse proxy is what keeps one client
    from taking all of those places. A request size limit there, or a
    lower `server.max_body_size_bytes`, caps what one request can carry; a
@@ -442,15 +457,18 @@ not recorded either.
 `audit_log_excludes_message_content_and_api_keys`
 in [`crates/guardrail-test-suite/tests/audit_log_content.rs`](../crates/guardrail-test-suite/tests/audit_log_content.rs)
 asserts that the NDJSON audit log contains no message text, PII values,
-upstream response text or API key, for three non-streaming
+upstream response text or API key, for four non-streaming
 `POST /v1/chat/completions` requests with the default stages: one allowed,
-one redacted, one blocked. The following are not covered by that test, so
-for them this holds by design only:
+one redacted, one blocked, and one turned away with `503 overloaded` by
+`server.max_concurrent_requests`. The record for a request turned away by
+a full ONNX stage queue is checked by a unit test in `audit.rs`. The
+following are not covered by that test, so for them this holds by design
+only:
 
 - other routes, and streamed requests and responses, including the
   `redact_responses` path;
-- error and fail-open paths, such as an upstream failure or a stage that
-  errored and was skipped;
+- error and fail-open paths, such as an upstream failure, a stage that
+  errored and was skipped, or a stage skipped because its queue was full;
 - the optional ONNX stages;
 - the application log on stderr (`tracing` output), `/metrics`, and OTLP
   traces.

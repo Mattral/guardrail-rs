@@ -386,6 +386,26 @@ request_stages = ["regex_injection", "banana_stage"]
     }
 
     #[test]
+    fn test_load_limit_defaults_and_opt_out() {
+        let config: Config = toml::from_str(minimal()).unwrap();
+        assert_eq!(config.server.max_concurrent_requests, 16);
+        assert_eq!(config.stages.onnx_injection.max_queued_requests, 4);
+        assert_eq!(config.stages.toxicity.max_queued_requests, 4);
+        assert_eq!(
+            crate::schema::ServerConfig::default().max_concurrent_requests,
+            16
+        );
+
+        // `0` is the explicit "no limit", and is valid.
+        let toml = minimal().replace("[server]", "[server]\nmax_concurrent_requests = 0")
+            + "\n[stages.toxicity]\nmax_queued_requests = 0\n";
+        let config: Config = toml::from_str(&toml).unwrap();
+        assert_eq!(config.server.max_concurrent_requests, 0);
+        assert_eq!(config.stages.toxicity.max_queued_requests, 0);
+        assert!(validate_config(&config).is_empty());
+    }
+
+    #[test]
     fn test_onnx_max_windows_zero_errors() {
         let toml = format!(
             "{}\n[stages.onnx_injection]\nenabled = true\nmax_windows = 0\n",

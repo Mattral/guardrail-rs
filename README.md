@@ -136,9 +136,14 @@ The full list, with the reasoning, is in the
   model fails), that check is skipped and the request goes through. Set
   `pipeline.on_error = "block"` to refuse the request instead.
   `guardrail validate` warns until you choose either value.
-- **No request limit.** Unless you set `server.max_concurrent_requests`,
-  every request is accepted, and each one's body is held in memory while
-  it is checked. The example configuration sets 64.
+- **16 requests at once.** `server.max_concurrent_requests` defaults to
+  16; more get `503` with `Retry-After`. With 10 MiB bodies, 16 at once
+  measured under 1 GB. `0` turns the limit off;
+  [sizing it](https://github.com/Mattral/guardrail-rs/blob/main/docs/configuration.md#sizing-the-limits).
+- **ML checks can be skipped under load.** Each ML model lets 4 requests
+  wait for it. When more are waiting, a new request skips that check
+  (fail-open), counted in `guardrail_stage_queue_full_total`; with
+  `on_error = "block"` it gets `503` instead.
 - **Typos are errors.** A configuration key guardrail-rs doesn't know stops
   `validate`, startup and reload, so a misspelt setting can't silently fall
   back to its default.
@@ -167,9 +172,9 @@ guardrail-rs reaches **1.0** when:
    defaults say plainly what they catch. Done for prompt injection, PII and
    the optional toxicity model.
 2. **Load is bounded inside the proxy.** Done for requests in flight
-   (`server.max_concurrent_requests`, answered with `503` and
-   `Retry-After`), which also bounds the ML model queues; a per-model
-   limit weighted by input length is still open.
+   (`server.max_concurrent_requests`, 16 by default) and for each ML
+   model's queue (`max_queued_requests`, 4 by default); a per-model limit
+   weighted by input length is still open.
 3. **Streaming is covered.** Done: response redaction works on every
    streamed route, including the Responses API.
 4. **The configuration is stable.** No breaking changes to
