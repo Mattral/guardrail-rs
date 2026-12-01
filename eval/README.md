@@ -8,8 +8,11 @@ alongside the rules.
   [docs/benchmarks.md](../docs/benchmarks.md#detection) for the optional ML
   model.
 - **PII redaction:** [RESULTS-pii.md](RESULTS-pii.md); see [PII](#pii).
-- **Not measured yet:** the optional toxicity model. Policy rules are
-  written by you, so they are tested, not measured.
+- **Toxicity (optional ML model):**
+  [docs/benchmarks.md](../docs/benchmarks.md#toxicity-one-local-run), on
+  wiki_toxic (fetched with `python3 eval/fetch-wiki-toxic.py`).
+- **Not measured:** policy rules, which you write yourself, so they are
+  tested rather than measured.
 
 ## What runs in CI
 

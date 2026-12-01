@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Toxicity evaluation: `onnx_toxicity_detection_on_wiki_toxic`, an ignored
+  test that measures the real `toxicity` model on the wiki_toxic test split
+  (CC0-1.0, fetched with `eval/fetch-wiki-toxic.py`, not committed) and
+  writes its table into `docs/benchmarks.md`. In one local run, at the
+  default threshold 0.90, it flagged 4,776 of 6,243 toxic comments (76.5%)
+  and 2,668 of 57,735 non-toxic ones (4.6%).
+
+### Documentation
+
+- README and threat model: the toxicity model's measured false-alarm rate,
+  and `action = "log_only"` as a starting point before blocking.
+
 ## [0.6.0] - 2026-11-30
 
 ### Upgrading from 0.5.x
