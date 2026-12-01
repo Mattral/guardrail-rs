@@ -75,3 +75,26 @@ Open work, grouped by what it needs to run. Measurements go in
   characters, map common look-alike characters), with an offset map so PII
   redaction still lands on the original text. The evaluation test records
   each change.
+
+## Direction (after 1.0, not planned)
+
+Not part of the 1.0 scope in the [README](../README.md). This section
+describes when guardrail-rs could be described as suited to larger
+deployments. Each step is a measurement or a test, and none is scheduled.
+
+- **Detection quality on held-out data.** The injection detection rate on
+  the held-out deepset test split, and the false-alarm rate on benign
+  text, recorded by `detection_eval` with 95% intervals. The threshold is
+  set before the measurement is made.
+- **Proxy overhead at stated request rates.** Added latency (p50 and p99)
+  over a mock upstream at fixed request rates, with the default stages and
+  with both ONNX stages, on stated hardware, recorded in
+  [`benchmarks.md`](benchmarks.md).
+- **Stateless multi-instance behaviour.** An end-to-end test that runs two
+  or more proxy instances behind one address and shows that their decisions,
+  audit records and metrics don't depend on which instance served a
+  request, and that no request needs state held by another instance.
+
+The 1.0 config review checks that no key prevents per-route or per-tenant
+policy or multi-instance use later. Where a later key would need a
+namespace, the review reserves it without implementing it.
