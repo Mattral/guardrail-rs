@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-01
+
 ### Upgrading from 0.6.x
 
 - **`server.max_concurrent_requests` defaults to 16** (was `0`, no limit).
@@ -44,7 +46,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   including when there is no limit.
 - `contrib/load-test/memory_in_flight.py`: peak memory with N requests in
   flight, used for the defaults above; results in `docs/benchmarks.md`.
-
 - Toxicity evaluation: `onnx_toxicity_detection_on_wiki_toxic`, an ignored
   test that measures the real `toxicity` model on the wiki_toxic test split
   (CC0-1.0, fetched with `eval/fetch-wiki-toxic.py`, not committed) and
@@ -56,6 +57,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - README and threat model: the toxicity model's measured false-alarm rate,
   and `action = "log_only"` as a starting point before blocking.
+- Configuration: sizing `server.max_concurrent_requests` from memory, with
+  a table for 2 GB machines.
+- Roadmap: a "Direction" section, separate from the 1.0 scope, listing
+  measurable gates for larger deployments.
 
 ## [0.6.0] - 2026-11-30
 
@@ -1601,7 +1606,8 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
   files, only showing inline code snippets — added explicit file
   pointers to all three.
 
-[Unreleased]: https://github.com/Mattral/guardrail-rs/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Mattral/guardrail-rs/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Mattral/guardrail-rs/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Mattral/guardrail-rs/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Mattral/guardrail-rs/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Mattral/guardrail-rs/compare/v0.3.1...v0.4.0
