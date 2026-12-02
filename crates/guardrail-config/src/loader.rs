@@ -125,10 +125,13 @@ pub fn load_config(path: impl AsRef<Path>) -> Result<Config, ConfigLoadError> {
 /// author expects. `guardrail validate` prints them and `guardrail run` logs
 /// them at startup; none of them stops the proxy.
 ///
-/// Today there is one: `pipeline.on_error` left unset. The default is
-/// `"allow"`, so a stage that errors is skipped and the request proceeds
-/// unchecked by it. Setting the key, to either value, records that choice
-/// and silences the warning.
+/// - `pipeline.on_error` left unset. The default is `"allow"`, so a stage
+///   that errors is skipped and the request proceeds unchecked by it.
+///   Setting the key, to either value, records that choice and silences the
+///   warning.
+/// - `upstream.url` left unset (and no `GUARDRAIL_UPSTREAM`): requests go to
+///   the default, `https://api.openai.com`.
+/// - `upstream.connect_timeout`, the old name of `connect_timeout_secs`.
 ///
 /// # Errors
 ///
@@ -145,21 +148,38 @@ pub fn config_warnings(path: impl AsRef<Path>) -> Result<Vec<String>, ConfigLoad
             path: path.to_path_buf(),
             source,
         })?;
-    Ok(warnings_for(&table))
+    let upstream_from_env = std::env::var_os("GUARDRAIL_UPSTREAM").is_some();
+    Ok(warnings_for(&table, upstream_from_env))
 }
 
-fn warnings_for(table: &toml::Table) -> Vec<String> {
+fn warnings_for(table: &toml::Table, upstream_from_env: bool) -> Vec<String> {
     let mut warnings = Vec::new();
-    let on_error_set = table
-        .get("pipeline")
-        .and_then(toml::Value::as_table)
-        .is_some_and(|pipeline| pipeline.contains_key("on_error"));
-    if !on_error_set {
+    let section_has = |section: &str, key: &str| {
+        table
+            .get(section)
+            .and_then(toml::Value::as_table)
+            .is_some_and(|t| t.contains_key(key))
+    };
+    if !section_has("pipeline", "on_error") {
         warnings.push(
             "pipeline.on_error is not set, so it defaults to \"allow\" (fail-open): a stage \
              that errors is skipped and the request proceeds unchecked by it. Set \
              pipeline.on_error = \"block\" to fail closed, or = \"allow\" to keep this \
              behaviour and silence this warning."
+                .to_string(),
+        );
+    }
+    if !section_has("upstream", "url") && !upstream_from_env {
+        warnings.push(
+            "upstream.url is not set, so requests go to the default, https://api.openai.com. \
+             Set upstream.url (or GUARDRAIL_UPSTREAM) to choose the provider."
+                .to_string(),
+        );
+    }
+    if section_has("upstream", "connect_timeout") {
+        warnings.push(
+            "upstream.connect_timeout is the old name of upstream.connect_timeout_secs; \
+             rename it."
                 .to_string(),
         );
     }
@@ -801,6 +821,31 @@ url = "https://api.openai.com"
         }
         let other_key = format!("{MINIMAL}\n[pipeline]\nstage_timeout_ms = 100\n");
         assert_eq!(warnings(&other_key).len(), 1);
+    }
+
+    #[test]
+    fn test_warns_about_default_upstream_and_old_timeout_name() {
+        let table = |text: &str| toml::from_str::<toml::Table>(text).unwrap();
+        let base = "[pipeline]\non_error = \"allow\"\n";
+        let no_url = warnings_for(&table(base), false);
+        assert_eq!(no_url.len(), 1, "{no_url:?}");
+        assert!(no_url[0].contains("upstream.url"), "{no_url:?}");
+        assert!(
+            warnings_for(&table(base), true).is_empty(),
+            "GUARDRAIL_UPSTREAM set"
+        );
+
+        let old_name = format!("{base}[upstream]\nurl = \"https://x.test\"\nconnect_timeout = 5\n");
+        let w = warnings_for(&table(&old_name), false);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("connect_timeout_secs"), "{w:?}");
+
+        // The old name still sets the value.
+        let f = write_temp_config(&format!("{MINIMAL}connect_timeout = 5\n"));
+        assert_eq!(
+            load_config(f.path()).unwrap().upstream.connect_timeout_secs,
+            5
+        );
     }
 
     /// A key the schema doesn't know is an error that names the key, at

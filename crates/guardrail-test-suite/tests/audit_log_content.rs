@@ -69,11 +69,10 @@ async fn audit_log_excludes_message_content_and_api_keys() {
 
     let audit_dir = tempfile::tempdir().unwrap();
     let audit_path = audit_dir.path().join("audit.ndjson");
-    let audit_config = guardrail_config::schema::AuditLogConfig {
-        enabled: true,
-        path: audit_path.to_string_lossy().into_owned(),
-        max_size_mb: 10,
-    };
+    let mut audit_config = guardrail_config::schema::AuditLogConfig::default();
+    audit_config.enabled = true;
+    audit_config.path = audit_path.to_string_lossy().into_owned();
+    audit_config.max_size_mb = 10;
     let (layer, guard) = guardrail_proxy::audit_log::ndjson_layer(&audit_config)
         .unwrap()
         .expect("audit log is enabled");

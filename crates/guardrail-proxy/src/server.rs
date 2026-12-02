@@ -54,7 +54,7 @@ pub async fn run_server(config: Arc<ConfigHandle>) -> anyhow::Result<ServerHandl
     let actual_addr = listener.local_addr()?;
 
     let timeout_secs = cfg.upstream.timeout_secs;
-    let connect_timeout = cfg.upstream.connect_timeout;
+    let connect_timeout = cfg.upstream.connect_timeout_secs;
     let http_client = reqwest::Client::builder()
         .timeout(Duration::from_secs(timeout_secs))
         .connect_timeout(Duration::from_secs(connect_timeout))

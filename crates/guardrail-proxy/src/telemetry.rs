@@ -255,10 +255,8 @@ mod tests {
         // `.trim()` in build_otel_layer should treat a whitespace-only
         // endpoint the same as an absent one, rather than attempting to
         // build an exporter against an empty address.
-        let config = ObservabilityConfig {
-            otlp_endpoint: "   ".to_string(),
-            ..Default::default()
-        };
+        let mut config = ObservabilityConfig::default();
+        config.otlp_endpoint = "   ".to_string();
         let result = build_otel_layer(&config).unwrap();
         assert!(result.is_none());
     }
@@ -285,10 +283,8 @@ mod tests {
         // progress, so the test hangs and times out rather than panicking.
         // A multi-thread runtime has a separate worker thread free to drive
         // the background task while the main thread blocks.
-        let config = ObservabilityConfig {
-            otlp_endpoint: "http://localhost:4317".to_string(),
-            ..Default::default()
-        };
+        let mut config = ObservabilityConfig::default();
+        config.otlp_endpoint = "http://localhost:4317".to_string();
         let provider = build_otel_layer(&config)
             .expect("building the OTLP exporter should not require a live collector")
             .expect("a non-empty endpoint should produce Some(provider)");

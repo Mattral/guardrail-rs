@@ -42,6 +42,7 @@ use serde::Serialize;
 /// when relevant (e.g. `score` only for ONNX decisions, `pii_entities_found`
 /// only for redaction decisions).
 #[derive(Debug, Clone, Serialize)]
+#[non_exhaustive]
 pub struct AuditRecord {
     /// ISO 8601 timestamp with millisecond precision and `Z` suffix.
     pub timestamp: String,
@@ -299,6 +300,7 @@ impl AuditRecord {
 /// assert_eq!(record.code, "overloaded");
 /// ```
 #[derive(Debug, Clone, Serialize)]
+#[non_exhaustive]
 pub struct OverloadRecord {
     /// ISO 8601 timestamp with millisecond precision and `Z` suffix.
     pub timestamp: String,
