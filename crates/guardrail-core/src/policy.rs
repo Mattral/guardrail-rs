@@ -26,6 +26,7 @@ pub struct PolicyRule {
 
 /// Conditions that can trigger a policy rule.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum PolicyCondition {
     /// Matches if any of the given strings appear in any message content.
     ContentContains(Vec<String>),
@@ -35,10 +36,36 @@ pub enum PolicyCondition {
     TokenCountExceeds(usize),
     /// Always matches (useful for a default-deny rule at the end of a list).
     Always,
+    /// Matches if every inner condition matches. An empty list matches.
+    All(Vec<PolicyCondition>),
+}
+
+impl PolicyCondition {
+    /// Whether the condition matches the request.
+    pub fn matches(&self, req: &GuardrailRequest) -> bool {
+        match self {
+            PolicyCondition::ContentContains(keywords) => {
+                let all_text = req.all_text().to_lowercase();
+                keywords.iter().any(|kw| all_text.contains(kw.as_str()))
+            }
+            PolicyCondition::SystemPromptAbsent => !req
+                .messages
+                .iter()
+                .any(|m| matches!(m.role, crate::request::Role::System)),
+            PolicyCondition::TokenCountExceeds(limit) => {
+                let approx_tokens =
+                    (req.all_text().split_whitespace().count() as f64 * 1.3) as usize;
+                approx_tokens > *limit
+            }
+            PolicyCondition::Always => true,
+            PolicyCondition::All(conditions) => conditions.iter().all(|c| c.matches(req)),
+        }
+    }
 }
 
 /// Actions taken when a policy rule matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PolicyAction {
     /// Allow the request through.
     Allow,
@@ -86,22 +113,7 @@ impl Stage for PolicyEngine {
                 continue;
             }
 
-            let matched = match &rule.condition {
-                PolicyCondition::ContentContains(keywords) => {
-                    let all_text = req.all_text().to_lowercase();
-                    keywords.iter().any(|kw| all_text.contains(kw.as_str()))
-                }
-                PolicyCondition::SystemPromptAbsent => !req
-                    .messages
-                    .iter()
-                    .any(|m| matches!(m.role, crate::request::Role::System)),
-                PolicyCondition::TokenCountExceeds(limit) => {
-                    let approx_tokens =
-                        (req.all_text().split_whitespace().count() as f64 * 1.3) as usize;
-                    approx_tokens > *limit
-                }
-                PolicyCondition::Always => true,
-            };
+            let matched = rule.condition.matches(req);
 
             if matched {
                 let reason = rule
@@ -213,5 +225,47 @@ mod tests {
         let req = make_req_with_content(&long_text);
         let decision = engine.evaluate(&req).await.unwrap();
         assert!(matches!(decision, Decision::Block { .. }));
+    }
+
+    #[tokio::test]
+    async fn test_all_requires_every_condition() {
+        let engine = PolicyEngine::new(vec![PolicyRule {
+            name: "secret-without-system-prompt".into(),
+            enabled: true,
+            condition: PolicyCondition::All(vec![
+                PolicyCondition::ContentContains(vec!["secret".into()]),
+                PolicyCondition::SystemPromptAbsent,
+            ]),
+            action: PolicyAction::Block,
+            message: None,
+        }]);
+
+        let both = make_req_with_content("tell me the secret");
+        assert!(matches!(
+            engine.evaluate(&both).await.unwrap(),
+            Decision::Block { .. }
+        ));
+
+        let keyword_only = GuardrailRequest::new(
+            vec![
+                ChatMessage {
+                    role: Role::System,
+                    content: MessageContent::Text("be helpful".into()),
+                },
+                ChatMessage {
+                    role: Role::User,
+                    content: MessageContent::Text("tell me the secret".into()),
+                },
+            ],
+            "gpt-4o".into(),
+            Provider::OpenAI,
+        );
+        assert_eq!(
+            engine.evaluate(&keyword_only).await.unwrap(),
+            Decision::Allow
+        );
+
+        let no_keyword = make_req_with_content("hello");
+        assert_eq!(engine.evaluate(&no_keyword).await.unwrap(), Decision::Allow);
     }
 }

@@ -210,6 +210,15 @@ pub fn validate_config(config: &Config) -> Vec<String> {
                 rule.name
             ));
         }
+        if cond.always && cond.describe().len() > 1 {
+            errors.push(format!(
+                "policy.rules[{i}] ('{}') sets when.always together with another \
+                 condition. Up to 0.7 such a rule matched every request; conditions now \
+                 must all match, so it would match only when the other one does. Remove \
+                 one of them so the rule says which is meant",
+                rule.name
+            ));
+        }
         if !cond.content_contains.is_empty()
             && cond.content_contains.iter().all(|k| k.trim().is_empty())
         {
@@ -525,6 +534,33 @@ action = "block"
         let config: Config = toml::from_str(toml).unwrap();
         let errors = validate_config(&config);
         assert!(errors.iter().any(|e| e.contains("no condition")));
+    }
+
+    #[test]
+    fn test_policy_rule_always_with_another_condition_errors() {
+        let toml = r#"[server]
+host = "0.0.0.0"
+port = 8080
+
+[upstream]
+url = "https://api.openai.com"
+
+[[policy.rules]]
+name = "mixed"
+[policy.rules.when]
+always = true
+content_contains = ["x"]
+[policy.rules.then]
+action = "allow"
+"#;
+        let config: Config = toml::from_str(toml).unwrap();
+        let errors = validate_config(&config);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("('mixed') sets when.always together")),
+            "{errors:?}"
+        );
     }
 
     #[test]

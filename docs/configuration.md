@@ -19,7 +19,9 @@ existing file:
 - `[tenants.<name>]`: per-tenant settings.
 - `auth.keys` entries as tables, `{ name = "…", key = "…", tenant = "…" }`,
   accepted next to the plain strings used today.
-- `when.route` and `when.tenant` conditions in `[[policy.rules]]`.
+- `when.route` and `when.tenant` conditions in `[[policy.rules]]`. Like the
+  other conditions they will combine with AND. The tenant will come from
+  the authenticated API key, never from a header the client sets.
 
 ## `[server]`
 
@@ -282,23 +284,25 @@ explicitly.
 ## `[[policy.rules]]`
 
 An array of tables, evaluated **in order**. The first **enabled** rule whose
-`when` condition matches determines the outcome; if no rule matches, the
+`when` conditions all match determines the outcome; if no rule matches, the
 request is allowed. Each rule has a `when` table (the condition) and a `then`
 table (the action) — this nested shape lets a rule read naturally as
 "when X, then Y".
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `name` | string | *(required, non-empty)* | Human-readable identifier, used in audit logs. |
+| `name` | string | *(required, non-empty)* | Human-readable identifier, used in log lines and in the default block message (`Policy rule '<name>' matched.`). |
 | `enabled` | bool | `true` | Whether this rule is active. |
 | `when` | table | *(required)* | Condition — see below. |
-| `then.action` | `"allow"` \| `"block"` \| `"log_only"` | `"block"` | Action taken when `when` matches. `"log_only"` logs the match and allows the request. `"redact"` is refused at load: a policy rule can't redact (use `[stages.pii_redactor]`). |
+| `then.action` | `"allow"` \| `"block"` \| `"log_only"` | `"block"` | Action taken when `when` matches. `"log_only"` writes an info log line naming the rule and allows the request; the audit record shows an allowed request. `"redact"` is refused at load: a policy rule can't redact (use `[stages.pii_redactor]`). |
 | `then.message` | string | absent | Custom message returned in the `403` body when `then.action = "block"`. |
 
 ### `when` condition fields
 
-Exactly one of these should be set per rule (if multiple are set, priority
-is `always` > `content_contains` > `system_prompt_absent` > `token_count_exceeds`):
+Set one or more. When a rule sets several, **all of them must match** (AND);
+the keywords inside `content_contains` are alternatives (any one matches).
+For "this or that", write two rules. `always = true` can't be combined with
+another condition. `guardrail validate` prints each rule in words.
 
 #### `content_contains`
 
@@ -428,7 +432,8 @@ including:
 - `stages.onnx_injection` / `stages.toxicity`, if enabled: `model_path` (if set) must exist on disk, and `threshold` must be in `[0.0, 1.0]`.
 - `stages.toxicity.scan_roles`, if the stage is enabled, must be non-empty and contain only `system`, `user`, `assistant` or `tool`.
 - Each `policy.rules[i].name` must be non-empty.
-- Each policy rule's `when` table must set at least one condition field.
+- Each policy rule's `when` table must set at least one condition field, and
+  `always = true` can't be combined with another condition.
 - No policy rule may set `then.action = "redact"` (not implemented).
 - `observability.log_level` must be one of the five valid levels.
 - `observability.log_format` must be `"pretty"` or `"json"`.

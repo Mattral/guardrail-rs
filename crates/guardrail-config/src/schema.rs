@@ -854,9 +854,58 @@ pub struct PolicyConditionConfig {
     /// Matches if the approximate token count exceeds this value. `0` = disabled.
     #[serde(default)]
     pub token_count_exceeds: usize,
-    /// Always matches. Takes precedence over other conditions if `true`.
+    /// Always matches. Can't be combined with another condition.
     #[serde(default)]
     pub always: bool,
+}
+
+impl PolicyConditionConfig {
+    /// The conditions that are set, in words, in the order they are checked.
+    /// A rule matches when all of them match.
+    pub fn describe(&self) -> Vec<String> {
+        let mut parts = Vec::new();
+        if self.always {
+            parts.push("always".to_string());
+        }
+        if !self.content_contains.is_empty() {
+            parts.push(format!(
+                "content contains any of {:?} (case-insensitive)",
+                self.content_contains
+            ));
+        }
+        if self.system_prompt_absent {
+            parts.push("no system prompt".to_string());
+        }
+        if self.token_count_exceeds > 0 {
+            parts.push(format!(
+                "estimated tokens (words x 1.3) > {}",
+                self.token_count_exceeds
+            ));
+        }
+        parts
+    }
+}
+
+impl PolicyRuleConfig {
+    /// The rule in one line, as `guardrail validate` prints it, for example
+    /// `block-secrets: when content contains any of ["secret"] (case-insensitive)
+    /// AND no system prompt -> block`.
+    pub fn describe(&self) -> String {
+        let conditions = self.when.describe();
+        let when = if conditions.is_empty() {
+            "(no condition)".to_string()
+        } else {
+            conditions.join(" AND ")
+        };
+        let action = match self.then.action {
+            PolicyAction::Allow => "allow (skip later rules)",
+            PolicyAction::Redact => "redact",
+            PolicyAction::Block => "block",
+            PolicyAction::LogOnly => "log only",
+        };
+        let disabled = if self.enabled { "" } else { " [disabled]" };
+        format!("{}: when {when} -> {action}{disabled}", self.name)
+    }
 }
 
 /// Policy action (the `then.*` table).

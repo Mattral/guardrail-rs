@@ -13,17 +13,36 @@ name = "my-rule-name"
 enabled = true
 
 [policy.rules.when]
-# exactly one condition field set — see "Condition types" below
+# one or more condition fields; all of them must match (see "Condition reference")
 
 [policy.rules.then]
 action = "block"
 message = "Optional custom message shown to the blocked client."
 ```
 
-Each rule has a `when` table (the condition) and a `then` table (the action),
-read naturally as "when X, then Y". Rules are evaluated **top to bottom**;
-the **first enabled rule whose `when` condition matches** wins. If no rule
-matches, the request is allowed.
+Each rule has a `when` table (the conditions) and a `then` table (the
+action), read naturally as "when X, then Y". Rules are evaluated **top to
+bottom**; the **first enabled rule whose `when` conditions all match** wins.
+If no rule matches, the request is allowed.
+
+How the pieces combine:
+
+- Conditions in one `when` table: **AND**, all must match.
+- Keywords inside `content_contains`: **OR**, any one matches.
+- Separate rules: checked in order, first match wins. Write two rules for
+  "this or that".
+
+`guardrail validate` prints each rule in words, so you can check what a rule
+will do before deploying it:
+
+```text
+  policy rules:         1
+    1. block-secrets-in-long-prompts: when content contains any of ["secret"] (case-insensitive) AND estimated tokens (words x 1.3) > 2000 -> block
+```
+
+Policy rules are a coarse filter, not a security boundary: keyword matching
+is a plain substring test, so spacing, look-alike characters or another
+language get past it.
 
 ## Recipes
 
@@ -90,6 +109,27 @@ match across word boundaries with stemming (e.g. `"competitors"` will match
 substring matching naturally handles common pluralization for single-token
 keywords).
 
+### Combine conditions
+
+Block a restricted term only in long prompts, where it is more likely to be
+part of a pasted document:
+
+```toml
+[[policy.rules]]
+name = "block-secrets-in-long-prompts"
+
+[policy.rules.when]
+content_contains = ["secret"]
+token_count_exceeds = 2000
+
+[policy.rules.then]
+action = "block"
+message = "Long prompts may not include restricted terms."
+```
+
+Both conditions must hold: a short prompt that mentions "secret" and a long
+prompt that doesn't are both allowed.
+
 ### Default-deny catch-all
 
 ```toml
@@ -107,7 +147,8 @@ message = "This request did not match any allowed pattern."
 
 Place this rule **last** — since rules are evaluated in order and the first
 match wins, an `always = true` rule placed earlier would shadow every rule
-after it.
+after it. `always = true` can't be combined with another condition in the
+same rule; validation refuses it.
 
 ### Combine rules: allow-list + default block
 
@@ -181,7 +222,9 @@ Rather than using `[stages.regex_injection].action = "log_only"` (which
 affects the *entire* regex stage), you can stage policy changes gradually by
 setting `enabled = false` on a new rule while you review audit logs, or by
 setting `then.action = "log_only"` on the rule itself — the condition is
-evaluated and an audit event is emitted, but the request is allowed through.
+evaluated and an info log line names the rule (`policy rule matched`), but
+the request is allowed through. The audit record shows an allowed request;
+it doesn't name the rule.
 Flip `then.action = "block"` once you're confident in the rule's precision.
 
 ## Condition reference
@@ -193,5 +236,11 @@ Flip `then.action = "block"` once you're confident in the rule's precision.
 | `token_count_exceeds` | integer | Approximate token count exceeds the given value |
 | `always` | bool (`true`) | Unconditionally |
 
-If a rule's `when` table has no field set, configuration validation rejects
-it with an error (`policy.rules[i] has no condition set`).
+Set fields combine with AND. Validation rejects a `when` table with no field
+set (`policy.rules[i] has no condition set`) and `always = true` together
+with another field.
+
+Up to 0.7, a rule that set several fields used only one of them (`always`,
+then `content_contains`, `system_prompt_absent`, `token_count_exceeds`) and
+ignored the rest. `guardrail validate` and startup warn about rules that set
+several fields, so you can check them.
