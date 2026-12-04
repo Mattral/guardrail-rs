@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A policy rule with `then.action = "redact"` is refused at load.** It
   was accepted and behaved like `"allow"`: nothing was redacted. Use
   `[stages.pii_redactor]` to redact, or `"log_only"` / `"allow"`.
+- **Conditions in a policy rule now combine with AND.** A rule whose `when`
+  table set several fields used only one of them (`always`, then
+  `content_contains`, `system_prompt_absent`, `token_count_exceeds`) and
+  ignored the rest; it now matches only when all of them match. `always =
+  true` together with another field is refused at load: such a rule
+  matched every request, and as an allow rule it skipped every rule after
+  it. `guardrail validate` and startup warn about rules with several
+  conditions; `guardrail validate` prints each rule in words to check it.
 - `upstream.connect_timeout` is renamed `upstream.connect_timeout_secs`.
   The old name is still read, with a warning; setting both is an error.
 - `observability.metrics_port` defaults to `0` (was `9090`). It is
@@ -24,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   breaking change. Build configuration values with `Default::default()`
   and assign fields, and match the configuration enums with a wildcard
   arm. `UpstreamConfig::connect_timeout` is now `connect_timeout_secs`.
+  `guardrail_core::policy::{PolicyCondition, PolicyAction}` are
+  `#[non_exhaustive]`, and `PolicyCondition` has an `All` variant and a
+  `matches` method.
 
 ### Added
 
@@ -35,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (requests then go to `https://api.openai.com`), and when the old name
   `upstream.connect_timeout` is used.
 - `contrib/load-test/reload-memory.sh`: peak memory across a reload.
+- `guardrail validate` prints each policy rule in words, for example
+  `block-secrets: when content contains any of ["secret"] (case-insensitive)
+  AND no system prompt -> block`. `PolicyRuleConfig::describe` returns the
+  same line.
 
 ### Changed
 
@@ -55,6 +70,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `redact_responses` is the switch.
 - `docs/deployment.md` uses `[stages.pii_redactor]` (the old name still
   works).
+- Policy rules: how conditions, keywords and rules combine, an example with
+  two conditions, and a note that keyword rules are a coarse filter. A
+  `log_only` match writes a log line naming the rule; the audit record
+  doesn't name it (the docs said it did). The reserved `when.tenant` will
+  take the tenant from the authenticated API key, not a client header.
 
 ## [0.7.0] - 2026-12-02
 

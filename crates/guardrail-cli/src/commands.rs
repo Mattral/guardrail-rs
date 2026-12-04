@@ -109,6 +109,9 @@ fn validate(config_path: std::path::PathBuf) -> anyhow::Result<()> {
                 }
             );
             println!("  policy rules:         {}", config.policy.rules.len());
+            for (i, rule) in config.policy.rules.iter().enumerate() {
+                println!("    {}. {}", i + 1, rule.describe());
+            }
             println!(
                 "  audit_log:            {}",
                 if config.observability.audit_log.enabled {

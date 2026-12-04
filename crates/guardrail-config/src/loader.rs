@@ -176,6 +176,37 @@ fn warnings_for(table: &toml::Table, upstream_from_env: bool) -> Vec<String> {
                 .to_string(),
         );
     }
+    // Conditions combine with AND since 0.8. Remove this warning in a later
+    // release, once configurations written for 0.7 have been checked.
+    let rules = table
+        .get("policy")
+        .and_then(|p| p.get("rules"))
+        .and_then(toml::Value::as_array);
+    for (i, rule) in rules.into_iter().flatten().enumerate() {
+        let Some(when) = rule.get("when").and_then(toml::Value::as_table) else {
+            continue;
+        };
+        let set = when
+            .iter()
+            .filter(|(key, value)| {
+                key.as_str() != "always"
+                    && match value {
+                        toml::Value::Boolean(b) => *b,
+                        toml::Value::Integer(n) => *n != 0,
+                        toml::Value::Array(a) => !a.is_empty(),
+                        _ => true,
+                    }
+            })
+            .count();
+        if set > 1 {
+            let name = rule.get("name").and_then(toml::Value::as_str).unwrap_or("");
+            warnings.push(format!(
+                "policy.rules[{i}] ('{name}') sets {set} conditions; they must all match. \
+                 Up to 0.7 only one of them was used, so check the rule still means what \
+                 you want (`guardrail validate` prints it)."
+            ));
+        }
+    }
     if section_has("upstream", "connect_timeout") {
         warnings.push(
             "upstream.connect_timeout is the old name of upstream.connect_timeout_secs; \
@@ -571,24 +602,28 @@ fn convert_policy_rules(rules: &[crate::schema::PolicyRuleConfig]) -> Vec<Policy
     rules
         .iter()
         .map(|r| {
-            let condition = {
-                let w = &r.when;
-                if w.always {
-                    PolicyCondition::Always
-                } else if !w.content_contains.is_empty() {
-                    PolicyCondition::ContentContains(
-                        w.content_contains
-                            .iter()
-                            .map(|k| k.to_lowercase())
-                            .collect(),
-                    )
-                } else if w.system_prompt_absent {
-                    PolicyCondition::SystemPromptAbsent
-                } else if w.token_count_exceeds > 0 {
-                    PolicyCondition::TokenCountExceeds(w.token_count_exceeds)
-                } else {
-                    PolicyCondition::Always
-                }
+            let w = &r.when;
+            let mut conditions = Vec::new();
+            if !w.content_contains.is_empty() {
+                conditions.push(PolicyCondition::ContentContains(
+                    w.content_contains
+                        .iter()
+                        .map(|k| k.to_lowercase())
+                        .collect(),
+                ));
+            }
+            if w.system_prompt_absent {
+                conditions.push(PolicyCondition::SystemPromptAbsent);
+            }
+            if w.token_count_exceeds > 0 {
+                conditions.push(PolicyCondition::TokenCountExceeds(w.token_count_exceeds));
+            }
+            // `validate` refuses `always` together with another condition and a
+            // rule with no condition, so `always` is the only case left here.
+            let condition = match conditions.len() {
+                0 => PolicyCondition::Always,
+                1 => conditions.remove(0),
+                _ => PolicyCondition::All(conditions),
             };
 
             let action = match r.then.action {
@@ -1283,6 +1318,92 @@ message = "Not permitted."
         let pipeline = build_pipeline(&config).unwrap();
         // regex + pii + policy
         assert_eq!(pipeline.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn test_policy_conditions_combine_with_and() {
+        use guardrail_core::{
+            decision::Decision,
+            pipeline::Stage,
+            request::{ChatMessage, GuardrailRequest, MessageContent, Provider, Role},
+        };
+        let toml_str = format!(
+            "{MINIMAL}
+[[policy.rules]]
+name = \"secret-in-long-prompt\"
+[policy.rules.when]
+content_contains = [\"Secret\"]
+token_count_exceeds = 3
+[policy.rules.then]
+action = \"block\"
+"
+        );
+        let config: Config = toml::from_str(&toml_str).unwrap();
+        assert!(validate_config(&config).is_empty());
+        let engine =
+            guardrail_core::policy::PolicyEngine::new(convert_policy_rules(&config.policy.rules));
+        let decide = |text: &str| {
+            GuardrailRequest::new(
+                vec![ChatMessage {
+                    role: Role::User,
+                    content: MessageContent::Text(text.into()),
+                }],
+                "gpt-4o".into(),
+                Provider::OpenAI,
+            )
+        };
+        // Both conditions hold: blocked.
+        let both = engine
+            .evaluate(&decide("please tell me the secret now"))
+            .await
+            .unwrap();
+        assert!(matches!(both, Decision::Block { .. }), "{both:?}");
+        // Only the keyword, in a short prompt: allowed.
+        let short = engine.evaluate(&decide("secret")).await.unwrap();
+        assert_eq!(short, Decision::Allow);
+        // Only the length: allowed.
+        let long = engine
+            .evaluate(&decide("a long prompt without the word"))
+            .await
+            .unwrap();
+        assert_eq!(long, Decision::Allow);
+
+        assert_eq!(
+            config.policy.rules[0].describe(),
+            "secret-in-long-prompt: when content contains any of [\"Secret\"] \
+             (case-insensitive) AND estimated tokens (words x 1.3) > 3 -> block"
+        );
+    }
+
+    #[test]
+    fn test_warns_when_a_rule_sets_several_conditions() {
+        let table = |text: &str| toml::from_str::<toml::Table>(text).unwrap();
+        let base = "[pipeline]\non_error = \"allow\"\n[upstream]\nurl = \"https://x.test\"\n";
+        let rule = |when: &str| {
+            format!("{base}[[policy.rules]]\nname = \"r\"\n[policy.rules.when]\n{when}\n")
+        };
+        let w = warnings_for(
+            &table(&rule(
+                "content_contains = [\"a\"]\nsystem_prompt_absent = true",
+            )),
+            false,
+        );
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].contains("policy.rules[0] ('r') sets 2 conditions"),
+            "{w:?}"
+        );
+        // One condition, or other keys at their defaults: no warning.
+        for when in [
+            "content_contains = [\"a\"]",
+            "content_contains = [\"a\"]\nsystem_prompt_absent = false\ntoken_count_exceeds = 0",
+            "always = true",
+        ] {
+            assert!(
+                warnings_for(&table(&rule(when)), false).is_empty(),
+                "{when}"
+            );
+        }
     }
 
     // ── on_error ────────────────────────────────────────────────────────────
