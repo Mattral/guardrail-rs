@@ -74,7 +74,7 @@ coverage:
 bench:
     cargo bench -p guardrail-classifiers
 
-# Run the full-pipeline integration benchmark (spec §13 latency gate).
+# Run the full-pipeline integration benchmark (CI gates it at 5 ms).
 bench-pipeline:
     cargo bench -p guardrail-test-suite --bench pipeline
 

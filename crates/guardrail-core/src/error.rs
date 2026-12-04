@@ -2,12 +2,11 @@
 //!
 //! ## A note on `Upstream` and the dependency budget
 //!
-//! Per the project's dependency budget (spec §20), `guardrail-core` does not
+//! To keep its dependencies small, `guardrail-core` does not
 //! depend on `reqwest` by default — it is the foundational crate and should
 //! remain usable in constrained / embedded contexts without pulling in an
-//! HTTP client. However, the spec's error model calls for
-//! `Upstream(#[from] reqwest::Error)` so that `?` works ergonomically at the
-//! call site in `guardrail-proxy`.
+//! HTTP client. `guardrail-proxy`, on the other hand, wants
+//! `Upstream(#[from] reqwest::Error)` so that `?` works on reqwest calls.
 //!
 //! We resolve this by making `reqwest` an **optional** dependency gated
 //! behind the `reqwest-errors` feature. `guardrail-proxy` enables this

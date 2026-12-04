@@ -1,4 +1,4 @@
-//! Full-pipeline integration benchmark (spec §13).
+//! Full-pipeline integration benchmark.
 //!
 //! Unlike `crates/guardrail-classifiers/benches/classifier_benchmarks.rs`
 //! (which benchmarks individual classifiers in isolation), this benchmark
@@ -21,7 +21,7 @@
 //! ## Performance target
 //!
 //! The full pipeline (regex injection + PII redaction, no ONNX) must stay
-//! under **1 ms p99** on CPU per the spec's stated latency target. CI fails
+//! under **1 ms p99** on CPU (the project's latency target). CI fails
 //! the benchmark job if any case in `bench_full_pipeline_regex_only` exceeds
 //! **5 ms** (a 5x safety margin over the 1 ms target, to avoid CI flakiness
 //! on noisy shared runners while still catching real regressions).

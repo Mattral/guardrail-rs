@@ -58,12 +58,6 @@ Open work, grouped by what it needs to run. Measurements go in
 - [ ] `[workspace.lints]` (`missing_docs = "deny"`, `unsafe_code = "forbid"`)
   with `[lints] workspace = true` in each crate, replacing the per-crate
   `#![deny(missing_docs)]`.
-- [ ] Repo artifacts: delete `.github/NEXT_PUSH_ISSUE.md`; rewrite the
-  "the spec" / "§N" references in `CHANGELOG.md`, `audit.rs`,
-  `audit_log.rs`, `error.rs`, `schema.rs`, `benches/pipeline.rs`, `justfile`
-  and `guardrail-core/Cargo.toml` as plain rationale; remove machine details
-  from `README.md`, `docs/benchmarks.md` and `docs/architecture.md`.
-- [ ] Release 0.4.0 (version bump, CHANGELOG date, tag) once the above is in.
 - [ ] Dependency upgrades: `prometheus` 0.14, `criterion` 0.8, `toml` 1.x,
   `rstest` 0.28; evaluate `reqwest` 0.13 separately (its TLS
   defaults change).

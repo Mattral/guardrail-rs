@@ -1,4 +1,4 @@
-//! Low-level, backend-agnostic classifier interface (§7 of the spec).
+//! Low-level, backend-agnostic classifier interface.
 //!
 //! [`Classifier`] is the primitive that classifier backends implement.
 //! [`guardrail_core::Stage`] is the higher-level pipeline primitive that

@@ -5,7 +5,7 @@
 //! shipped to a SIEM, or written to a dedicated audit log file independently
 //! of general application logs.
 //!
-//! ## Audit record shape (§10 of the spec)
+//! ## Audit record shape
 //!
 //! ```json
 //! {
@@ -37,9 +37,8 @@ use serde::Serialize;
 
 /// A structured audit record for a single pipeline decision.
 ///
-/// This type is serializable to JSON for log shipping. The shape matches
-/// §10 of the spec exactly, including optional fields that are only present
-/// when relevant (e.g. `score` only for ONNX decisions, `pii_entities_found`
+/// This type is serializable to JSON for log shipping. Optional fields are
+/// only present when relevant (e.g. `score` only for ONNX decisions, `pii_entities_found`
 /// only for redaction decisions).
 #[derive(Debug, Clone, Serialize)]
 #[non_exhaustive]
@@ -497,7 +496,7 @@ mod tests {
         let record = AuditRecord::from_decision(&req, &Decision::Allow, 0.05, 120.0);
         let json: serde_json::Value = serde_json::to_value(&record).unwrap();
 
-        // Required fields per spec §10
+        // Fields every record carries
         assert!(json.get("timestamp").is_some());
         assert!(json.get("request_id").is_some());
         assert_eq!(json["decision"], "allow");
