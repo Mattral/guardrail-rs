@@ -10,6 +10,17 @@ a SIGHUP reload all refuse a file with a key this reference doesn't list,
 and name the key and its line. A refused reload leaves the running
 configuration in place.
 
+**Reserved names.** These are not implemented, and like any unknown key
+they are refused today. They are kept free for per-route and per-tenant
+configuration, so that adding them later won't change the meaning of an
+existing file:
+
+- `[[routes]]`: per-route pipelines and policy.
+- `[tenants.<name>]`: per-tenant settings.
+- `auth.keys` entries as tables, `{ name = "…", key = "…", tenant = "…" }`,
+  accepted next to the plain strings used today.
+- `when.route` and `when.tenant` conditions in `[[policy.rules]]`.
+
 ## `[server]`
 
 | Field | Type | Default | Description |
@@ -107,7 +118,7 @@ keys = ["grk-your-generated-key-here"]
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `request_stages` | array of strings | `["regex_injection", "onnx_injection", "pii_redactor", "toxicity", "policy"]` | Ordered list of stage IDs to run on the request side. Removing an ID disables that stage regardless of its own `enabled` flag. Order is significant. |
-| `response_stages` | array of strings | `["output_pii_redactor"]` | Response-side stages. `output_pii_redactor` is the only one, and it runs only when `stages.pii_redactor.redact_responses = true`. Removing it from this list turns response redaction off. |
+| `response_stages` | array of strings | `["output_pii_redactor"]` | The order of response-side stages. `output_pii_redactor` is the only one today. The switch for response redaction is `stages.pii_redactor.redact_responses`; with it on, removing `output_pii_redactor` from this list also turns response redaction off. |
 | `on_error` | `"allow"` \| `"block"` | `"allow"` | What to do when a stage errors instead of returning a decision (e.g. ONNX inference fails). `"allow"` skips that stage's check and continues (fail-open); `"block"` rejects the request with `403` and code `stage_error` (fail-closed). Applies to every request stage that doesn't set its own `on_error`. When the key is absent, `guardrail validate` prints a warning and `guardrail run` logs one at startup; set it to either value to record the choice. |
 | `stage_timeout_ms` | integer | `0` (no limit) | Longest any stage may take on one request. A stage that runs over is handled like a stage error, i.e. by its `on_error`. **On a fail-open ONNX stage this lets slow requests skip the check** (long inputs are slow), so set `on_error = "block"` on the ONNX stages when you set a timeout; the proxy logs a warning at load if you don't. Inference that already started keeps running in the background and holds its session until it finishes, so a timeout bounds how long requests wait, not how long a session is held; see [long input](threat-model.md#long-input-to-the-onnx-stages). |
 
@@ -363,7 +374,7 @@ Always matches. Useful as a final catch-all rule.
 |-------|------|---------|-------------|
 | `enabled` | bool | `false` | Whether the NDJSON audit log file is enabled. |
 | `path` | string | `"./guardrail-audit.ndjson"` | File path to write audit records to. Parent directory is created automatically. |
-| `max_size_mb` | integer | `100` | Size threshold for rotation. When the file would exceed this size, it is renamed to `<path>.<unix_timestamp>` and a fresh file is opened at `path`. Checked before each write, so the file never grows meaningfully past this limit. |
+| `max_size_mb` | integer | `100` | Size threshold for rotation, in MiB (1,048,576 bytes). When the file would exceed this size, it is renamed to `<path>.<unix_timestamp>` and a fresh file is opened at `path`. Checked before each write, so the file never grows meaningfully past this limit. |
 
 **NDJSON record shape** (see also [`docs/architecture.md`](architecture.md)
 and [`docs/threat-model.md`](threat-model.md)):
@@ -443,3 +454,28 @@ Empty or unparseable values are silently ignored (the TOML value is kept).
 
 Send `SIGHUP` to the running process (Unix only) to reload the configuration
 file without dropping connections — see [`docs/architecture.md`](architecture.md#hot-reload).
+
+A reload applies everything except these, which are read once at startup:
+`server.host`, `server.port`, `server.workers`,
+`server.max_concurrent_requests`, `upstream.connect_timeout_secs` and every
+key under `[observability]`. If any of them changed, the reload logs a
+warning naming them; restart to apply them.
+
+**ONNX models on reload.** A reload keeps an ONNX stage's loaded model when
+its `model_path`, `tokenizer_path` and the `[onnx]` pool settings are
+unchanged: changing a threshold, `action`, `max_windows`, `on_oversize`,
+`max_queued_requests` or `on_error` costs no extra memory. Changing any of
+the others loads the model again while the old copy still serves requests
+in flight, so memory briefly holds both. Measured on 2 CPUs with both
+stages and one session each ([benchmarks](benchmarks.md#memory-during-a-reload)):
+1.64 GB before, 4.53 GB at the peak when `sessions` went from 1 to 2.
+Leave room for that, or restart instead.
+
+### Several instances
+
+Each instance is independent; nothing is shared between them.
+`server.max_concurrent_requests`, the ONNX queues (`max_queued_requests`),
+`/metrics` and `SIGHUP` reloads all apply per instance, so the limits for a
+deployment are the per-instance values times the number of instances.
+Give each instance its own `observability.audit_log.path`: two processes
+rotating the same file lose records.

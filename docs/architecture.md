@@ -188,12 +188,13 @@ on Unix, spawns a SIGHUP listener for automatic configuration hot-reload.
 
 `build_pipeline()` constructs stages in this fixed order:
 
-1. **`regex_injection`** — cheapest check, catches the bulk of attacks
-   before any other work is done.
+1. **`regex_injection`** — the cheapest check, so it runs first: a request
+   it blocks costs no further work. It catches known phrasings only
+   (see [`eval/RESULTS.md`](../eval/RESULTS.md)).
 2. **`onnx_injection`** *(optional)* — semantic detection for attacks that
    evade regex. Runs before PII redaction so injection payloads containing
    fake PII don't waste redaction work on requests about to be blocked.
-3. **`pii_redaction`** — sanitizes the request *before* the toxicity
+3. **`pii_redactor`** — sanitizes the request *before* the toxicity
    classifier sees it, so PII never appears in classifier logs/traces, and
    before forwarding upstream.
 4. **`toxicity`** *(optional)* — slowest classifier; runs last among
@@ -310,8 +311,11 @@ is rejected and keeps the previous configuration.
 and one for `Option<PiiRedactor>` (the response-side redactor). `ConfigHandle::reload()`:
 
 1. Re-reads and re-validates the TOML file (errors leave the existing config active).
-2. Rebuilds the `Pipeline` and the response `PiiRedactor`.
-3. Atomically swaps all three `ArcSwap`s.
+2. Rebuilds the `Pipeline` and the response `PiiRedactor`. An ONNX stage
+   whose model path, tokenizer path and pool settings are unchanged reuses
+   the loaded sessions; only its thresholds and limits are rebuilt.
+3. Atomically swaps all three `ArcSwap`s, and logs a warning naming any
+   changed setting that only takes effect at startup.
 
 On **Unix**, `guardrail run` spawns a task that listens for SIGHUP and calls
 `reload()` automatically — no process restart required and no connections are

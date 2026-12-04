@@ -500,6 +500,7 @@ fn toxicity_score(logits: &[f32]) -> Result<f32, GuardrailError> {
 /// # Feature
 ///
 /// Requires the `onnx` feature flag.
+#[derive(Clone)]
 pub struct OnnxInjectionClassifier {
     pool: Arc<SessionPool>,
     tokenizer: Arc<tokenizers::Tokenizer>,
@@ -596,6 +597,20 @@ impl OnnxInjectionClassifier {
     pub fn with_max_windows(mut self, max_windows: usize) -> Self {
         self.limit.max_windows = max_windows.max(1);
         self
+    }
+
+    /// Score at or above which input is positive.
+    #[must_use]
+    pub fn with_threshold(mut self, threshold: f32) -> Self {
+        self.threshold = threshold;
+        self
+    }
+
+    /// Whether `self` and `other` use the same loaded model: the same
+    /// sessions and tokenizer. Clones share them, so changing a clone's
+    /// threshold or limits doesn't load the model again.
+    pub fn shares_model_with(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.pool, &other.pool) && Arc::ptr_eq(&self.tokenizer, &other.tokenizer)
     }
 
     /// Most requests that wait for a session at once (default
@@ -710,6 +725,7 @@ impl Stage for OnnxInjectionClassifier {
 /// # Feature
 ///
 /// Requires the `onnx` feature flag.
+#[derive(Clone)]
 pub struct ToxicityClassifier {
     pool: Arc<SessionPool>,
     tokenizer: Arc<tokenizers::Tokenizer>,
@@ -797,6 +813,20 @@ impl ToxicityClassifier {
     pub fn with_max_windows(mut self, max_windows: usize) -> Self {
         self.limit.max_windows = max_windows.max(1);
         self
+    }
+
+    /// Score at or above which input is positive.
+    #[must_use]
+    pub fn with_threshold(mut self, threshold: f32) -> Self {
+        self.threshold = threshold;
+        self
+    }
+
+    /// Whether `self` and `other` use the same loaded model: the same
+    /// sessions and tokenizer. Clones share them, so changing a clone's
+    /// threshold or limits doesn't load the model again.
+    pub fn shares_model_with(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.pool, &other.pool) && Arc::ptr_eq(&self.tokenizer, &other.tokenizer)
     }
 
     /// Most requests that wait for a session at once (default

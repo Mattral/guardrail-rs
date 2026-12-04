@@ -27,9 +27,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A SIGHUP reload logs a warning naming any changed setting that only
+  takes effect at startup (`server.host`, `port`, `workers`,
+  `max_concurrent_requests`, `upstream.connect_timeout_secs`,
+  `[observability]`).
 - `guardrail validate` and startup warn when `upstream.url` is not set
   (requests then go to `https://api.openai.com`), and when the old name
   `upstream.connect_timeout` is used.
+- `contrib/load-test/reload-memory.sh`: peak memory across a reload.
+
+### Changed
+
+- A reload keeps an ONNX stage's loaded model when its paths and `[onnx]`
+  pool settings are unchanged, instead of loading every model again. On 2
+  CPUs with both stages, a reload that changed a threshold went from
+  3.2 GB at the peak (1.63 GB before) to about 3 MiB more.
+- `OnnxInjectionClassifier` and `ToxicityClassifier` are `Clone` (clones
+  share the loaded sessions), with `with_threshold` and
+  `shares_model_with`.
+
+### Documentation
+
+- Configuration: which settings a reload applies, memory when a reload
+  loads a model again, running several instances, and the names reserved
+  for per-route and per-tenant configuration. `audit_log.max_size_mb` is
+  in MiB; `response_stages` is the order of response stages and
+  `redact_responses` is the switch.
+- `docs/deployment.md` uses `[stages.pii_redactor]` (the old name still
+  works).
 
 ## [0.7.0] - 2026-12-02
 

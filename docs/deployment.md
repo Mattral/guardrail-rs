@@ -70,7 +70,7 @@ data:
     [stages.regex_injection]
     enabled = true
 
-    [stages.pii_redaction]
+    [stages.pii_redactor]
     enabled = true
 ---
 apiVersion: apps/v1
