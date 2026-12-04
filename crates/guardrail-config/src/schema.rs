@@ -11,7 +11,7 @@
 //! [upstream]
 //! url             = "https://api.openai.com"
 //! timeout_secs    = 120
-//! connect_timeout = 10
+//! connect_timeout_secs = 10
 //!
 //! [auth]
 //! require_key = false
@@ -67,6 +67,7 @@ use serde::Deserialize;
 /// Top-level configuration structure.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Config {
     /// Server bind settings.
     pub server: ServerConfig,
@@ -98,6 +99,7 @@ pub struct Config {
 /// Server bind address and worker settings.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ServerConfig {
     /// Bind address (default: `"127.0.0.1"`).
     #[serde(default = "default_host")]
@@ -236,6 +238,7 @@ fn default_max_body_size() -> usize {
 /// Upstream LLM API connection settings.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct UpstreamConfig {
     /// Base URL of the upstream LLM API (default: `"https://api.openai.com"`).
     #[serde(default = "default_upstream_url")]
@@ -243,9 +246,10 @@ pub struct UpstreamConfig {
     /// Per-request timeout in seconds (default: `120`).
     #[serde(default = "default_upstream_timeout")]
     pub timeout_secs: u64,
-    /// TCP connection timeout in seconds (default: `10`).
-    #[serde(default = "default_connect_timeout")]
-    pub connect_timeout: u64,
+    /// TCP connection timeout in seconds (default: `10`). Also read from
+    /// the old name `connect_timeout`, with a warning.
+    #[serde(default = "default_connect_timeout", alias = "connect_timeout")]
+    pub connect_timeout_secs: u64,
 }
 
 impl Default for UpstreamConfig {
@@ -253,7 +257,7 @@ impl Default for UpstreamConfig {
         Self {
             url: default_upstream_url(),
             timeout_secs: default_upstream_timeout(),
-            connect_timeout: default_connect_timeout(),
+            connect_timeout_secs: default_connect_timeout(),
         }
     }
 }
@@ -280,6 +284,7 @@ fn default_connect_timeout() -> u64 {
 /// stores, or modifies the upstream `Authorization` header.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct AuthConfig {
     /// Whether to require callers to present a guardrail API key.
     /// Default: `false`.
@@ -296,6 +301,7 @@ pub struct AuthConfig {
 /// Pipeline ordering and error-behavior settings.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PipelineConfig {
     /// Ordered list of stage IDs to run on the **request** side.
     /// Remove a stage ID to disable it. Order is significant.
@@ -350,6 +356,7 @@ fn default_response_stages() -> Vec<String> {
 /// models. Each enabled stage gets its own pool of `sessions`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct OnnxRuntimeConfig {
     /// Sessions per stage: how many requests a stage scores in parallel.
     /// Each session holds its own copy of the model in memory. `0` (the
@@ -378,6 +385,7 @@ fn default_intra_threads() -> usize {
 /// Behavior when a pipeline stage returns an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum OnErrorBehavior {
     /// Fail open: treat stage errors as `Allow`.
     #[default]
@@ -419,6 +427,7 @@ impl OnErrorBehavior {
 /// Per-stage configuration block.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct StagesConfig {
     /// Regex-based prompt injection scanner.
     #[serde(default)]
@@ -437,6 +446,7 @@ pub struct StagesConfig {
 /// Per-stage action when the stage fires.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum StageAction {
     /// Block the request entirely (default for injection/toxicity stages).
     #[default]
@@ -450,6 +460,7 @@ pub enum StageAction {
 /// Configuration for [`guardrail_classifiers::RegexInjectionScanner`].
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct RegexInjectionConfig {
     /// Whether this stage is enabled. Default: `true`.
     #[serde(default = "default_true")]
@@ -479,6 +490,7 @@ impl Default for RegexInjectionConfig {
 /// Custom PII replacement tokens.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PiiReplacements {
     /// Replacement for email addresses. Default: `"[EMAIL]"`.
     #[serde(default = "default_email_replacement")]
@@ -542,6 +554,7 @@ fn default_awskey_replacement() -> String {
 /// Configuration for [`guardrail_classifiers::PiiRedactor`].
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PiiRedactorConfig {
     /// Whether this stage is enabled. Default: `true`.
     #[serde(default = "default_true")]
@@ -570,6 +583,7 @@ pub struct PiiRedactorConfig {
 /// Handling of streamed responses when response redaction is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum StreamingResponses {
     /// Redact text deltas incrementally while streaming (the default).
     #[default]
@@ -612,6 +626,7 @@ fn default_pii_entities() -> Vec<String> {
 /// Configuration for ONNX-backed injection/toxicity stages.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct OnnxStageConfig {
     /// Whether this stage is enabled. Default: `false` (requires model files).
     #[serde(default)]
@@ -666,6 +681,7 @@ impl Default for OnnxStageConfig {
 /// Configuration specific to the toxicity classifier (adds `scan_roles`).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ToxicityStageConfig {
     /// Whether this stage is enabled.
     #[serde(default)]
@@ -734,6 +750,7 @@ fn default_max_queued_requests() -> usize {
 /// What an ONNX stage does with input longer than its `max_windows`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum OnOversize {
     /// Block the request with code `input_too_long_for_classifier`.
     #[default]
@@ -789,6 +806,7 @@ fn default_true() -> bool {
 /// User-defined policy configuration.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PolicyConfig {
     /// List of policy rules, evaluated in order.
     #[serde(default)]
@@ -809,6 +827,7 @@ pub struct PolicyConfig {
 /// ```
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PolicyRuleConfig {
     /// Human-readable rule name (used in audit logs).
     pub name: String,
@@ -824,6 +843,7 @@ pub struct PolicyRuleConfig {
 /// Policy condition (flattened `when.*` table).
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PolicyConditionConfig {
     /// Matches if any keyword appears in any message content (case-insensitive).
     #[serde(default)]
@@ -842,6 +862,7 @@ pub struct PolicyConditionConfig {
 /// Policy action (the `then.*` table).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PolicyActionConfig {
     /// The action to take: `"allow"`, `"redact"`, `"block"`, or `"log_only"`.
     #[serde(default)]
@@ -863,10 +884,12 @@ impl Default for PolicyActionConfig {
 /// Action taken when a policy condition matches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum PolicyAction {
     /// Allow the request through.
     Allow,
-    /// Redact (reserved; treated as Allow by the current PolicyEngine).
+    /// Reserved for redaction by policy rules, which is not implemented:
+    /// `validate` refuses it.
     Redact,
     /// Block the request.
     #[default]
@@ -880,6 +903,7 @@ pub enum PolicyAction {
 /// Observability (metrics, tracing, audit log) configuration.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ObservabilityConfig {
     /// Log level: `"trace"`, `"debug"`, `"info"`, `"warn"`, `"error"`. Default: `"info"`.
     #[serde(default = "default_log_level")]
@@ -887,8 +911,11 @@ pub struct ObservabilityConfig {
     /// Log format: `"json"` or `"pretty"`. Default: `"pretty"`.
     #[serde(default = "default_log_format")]
     pub log_format: String,
-    /// Prometheus scrape port. `0` disables the separate metrics port. Default: `9090`.
-    #[serde(default = "default_metrics_port")]
+    /// Reserved for serving `/metrics` on a separate port; not implemented.
+    /// `/metrics` is served on the proxy's own address. Default: `0`
+    /// (no separate port), so implementing it later changes nothing for
+    /// configurations that leave it out.
+    #[serde(default)]
     pub metrics_port: u16,
     /// OpenTelemetry OTLP gRPC endpoint. Empty = disabled. Default: `""`.
     #[serde(default)]
@@ -903,7 +930,7 @@ impl Default for ObservabilityConfig {
         Self {
             log_level: default_log_level(),
             log_format: default_log_format(),
-            metrics_port: default_metrics_port(),
+            metrics_port: 0,
             otlp_endpoint: String::new(),
             audit_log: AuditLogConfig::default(),
         }
@@ -916,13 +943,11 @@ fn default_log_level() -> String {
 fn default_log_format() -> String {
     "pretty".to_string()
 }
-fn default_metrics_port() -> u16 {
-    9090
-}
 
 /// Rotating NDJSON audit log configuration.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct AuditLogConfig {
     /// Whether the audit log is enabled. Default: `false`.
     #[serde(default)]

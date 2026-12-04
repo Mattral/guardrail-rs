@@ -18,11 +18,10 @@
 //! use guardrail_proxy::audit_log;
 //! use tracing_subscriber::prelude::*;
 //!
-//! let config = AuditLogConfig {
-//!     enabled: true,
-//!     path: "/var/log/guardrail/audit.ndjson".into(),
-//!     max_size_mb: 100,
-//! };
+//! let mut config = AuditLogConfig::default();
+//! config.enabled = true;
+//! config.path = "/var/log/guardrail/audit.ndjson".into();
+//! config.max_size_mb = 100;
 //!
 //! let _ = audit_log::build_layer(&config).unwrap();
 //! ```
@@ -307,21 +306,19 @@ mod tests {
             .join("audit-test.ndjson")
             .to_string_lossy()
             .into_owned();
-        let config = AuditLogConfig {
-            enabled: true,
-            path,
-            max_size_mb: 100,
-        };
+        let mut config = AuditLogConfig::default();
+        config.enabled = true;
+        config.path = path;
+        config.max_size_mb = 100;
         (dir, config)
     }
 
     #[test]
     fn test_disabled_returns_none() {
-        let config = AuditLogConfig {
-            enabled: false,
-            path: "/tmp/x.ndjson".into(),
-            max_size_mb: 100,
-        };
+        let mut config = AuditLogConfig::default();
+        config.enabled = false;
+        config.path = "/tmp/x.ndjson".into();
+        config.max_size_mb = 100;
         assert!(build_layer(&config).unwrap().is_none());
     }
 
@@ -341,11 +338,10 @@ mod tests {
             .join("audit.ndjson")
             .to_string_lossy()
             .into_owned();
-        let config = AuditLogConfig {
-            enabled: true,
-            path,
-            max_size_mb: 100,
-        };
+        let mut config = AuditLogConfig::default();
+        config.enabled = true;
+        config.path = path;
+        config.max_size_mb = 100;
         assert!(build_layer(&config).is_ok());
     }
 

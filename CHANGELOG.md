@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading from 0.7.x
+
+- **A policy rule with `then.action = "redact"` is refused at load.** It
+  was accepted and behaved like `"allow"`: nothing was redacted. Use
+  `[stages.pii_redactor]` to redact, or `"log_only"` / `"allow"`.
+- `upstream.connect_timeout` is renamed `upstream.connect_timeout_secs`.
+  The old name is still read, with a warning; setting both is an error.
+- `observability.metrics_port` defaults to `0` (was `9090`). It is
+  reserved and does nothing yet: `/metrics` is served on the proxy's own
+  address, as before. With `0` as the default, a separate metrics port
+  added later won't open on configurations that leave the key out.
+- Rust API: the configuration types in `guardrail_config::schema` and
+  `guardrail_proxy::audit::{AuditRecord, OverloadRecord}` are
+  `#[non_exhaustive]`, so new keys and fields can be added without a
+  breaking change. Build configuration values with `Default::default()`
+  and assign fields, and match the configuration enums with a wildcard
+  arm. `UpstreamConfig::connect_timeout` is now `connect_timeout_secs`.
+
+### Added
+
+- `guardrail validate` and startup warn when `upstream.url` is not set
+  (requests then go to `https://api.openai.com`), and when the old name
+  `upstream.connect_timeout` is used.
+
 ## [0.7.0] - 2026-12-02
 
 ### Upgrading from 0.6.x

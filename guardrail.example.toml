@@ -38,7 +38,7 @@ url = "https://api.openai.com"
 timeout_secs = 120
 
 # TCP connection timeout, in seconds.
-connect_timeout = 10
+connect_timeout_secs = 10
 
 # ── Caller authentication (optional) ──────────────────────────────────────────
 # When enabled, callers must present a matching key in the X-Guardrail-Key
@@ -206,10 +206,10 @@ log_level = "info"
 # Use "json" in production for log aggregation (Datadog, Splunk, Loki, etc.).
 log_format = "pretty"
 
-# Reserved for a future release that serves /metrics on a separate port.
-# /metrics is currently served on server.host:server.port alongside the
-# proxy endpoints regardless of this setting.
-metrics_port = 9090
+# Reserved for serving /metrics on a separate port, which is not
+# implemented: /metrics is served on server.host:server.port. 0 (the
+# default) means no separate port.
+metrics_port = 0
 
 # OpenTelemetry OTLP gRPC endpoint for distributed tracing.
 # Leave empty (default) to disable OTLP export.

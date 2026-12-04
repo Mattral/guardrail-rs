@@ -120,6 +120,17 @@ pub fn validate_config(config: &Config) -> Vec<String> {
         }
     }
 
+    // ── Policy actions ────────────────────────────────────────────────────
+    for (i, rule) in config.policy.rules.iter().enumerate() {
+        if rule.then.action == crate::schema::PolicyAction::Redact {
+            errors.push(format!(
+                "policy.rules[{i}] ('{}'): then.action = \"redact\" is not implemented; \
+                 use \"block\", \"log_only\" or \"allow\"",
+                rule.name
+            ));
+        }
+    }
+
     if config.onnx.intra_threads == 0 {
         errors.push("onnx.intra_threads must be at least 1, got 0".into());
     }
@@ -403,6 +414,26 @@ request_stages = ["regex_injection", "banana_stage"]
         assert_eq!(config.server.max_concurrent_requests, 0);
         assert_eq!(config.stages.toxicity.max_queued_requests, 0);
         assert!(validate_config(&config).is_empty());
+    }
+
+    fn errors_for(extra: &str) -> Vec<String> {
+        let config: Config = toml::from_str(&format!("{}\n{extra}\n", minimal())).unwrap();
+        validate_config(&config)
+    }
+
+    #[test]
+    fn test_policy_redact_action_is_refused() {
+        let rule = |action: &str| {
+            format!(
+                "[[policy.rules]]\nname = \"r\"\nwhen.always = true\nthen.action = \"{action}\""
+            )
+        };
+        let errors = errors_for(&rule("redact"));
+        assert!(
+            errors.iter().any(|e| e.contains("not implemented")),
+            "{errors:?}"
+        );
+        assert!(errors_for(&rule("log_only")).is_empty());
     }
 
     #[test]

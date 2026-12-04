@@ -123,9 +123,9 @@ fn validate(config_path: std::path::PathBuf) -> anyhow::Result<()> {
             );
             println!(
                 "  pipeline.on_error:    {}",
-                match config.pipeline.on_error {
-                    guardrail_config::OnErrorBehavior::Allow => "allow (fail-open)",
-                    guardrail_config::OnErrorBehavior::Block => "block (fail-closed)",
+                match config.pipeline.on_error.fail_mode() {
+                    guardrail_core::pipeline::FailMode::Open => "allow (fail-open)",
+                    guardrail_core::pipeline::FailMode::Closed => "block (fail-closed)",
                 }
             );
             for warning in guardrail_config::config_warnings(&config_path)? {

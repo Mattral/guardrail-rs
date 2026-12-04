@@ -77,9 +77,9 @@ The query string is forwarded unchanged on every route (Azure needs
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `url` | string | `"https://api.openai.com"` | Base URL of the upstream provider. Must start with `http://` or `https://`. |
+| `url` | string | `"https://api.openai.com"` | Base URL of the upstream provider. Must start with `http://` or `https://`. Left unset (and without `GUARDRAIL_UPSTREAM`), `guardrail validate` and startup warn that requests go to the default. |
 | `timeout_secs` | integer | `120` | Per-request timeout to the upstream. |
-| `connect_timeout` | integer | `10` | TCP connection timeout. |
+| `connect_timeout_secs` | integer | `10` | TCP connection timeout, in seconds. The old name `connect_timeout` is still read, with a warning from `guardrail validate` and at startup. |
 
 ## `[auth]`
 
@@ -281,13 +281,8 @@ table (the action) — this nested shape lets a rule read naturally as
 | `name` | string | *(required, non-empty)* | Human-readable identifier, used in audit logs. |
 | `enabled` | bool | `true` | Whether this rule is active. |
 | `when` | table | *(required)* | Condition — see below. |
-| `then.action` | `"allow"` \| `"redact"` \| `"block"` \| `"log_only"` | `"block"` | Action taken when `when` matches. |
+| `then.action` | `"allow"` \| `"block"` \| `"log_only"` | `"block"` | Action taken when `when` matches. `"log_only"` logs the match and allows the request. `"redact"` is refused at load: a policy rule can't redact (use `[stages.pii_redactor]`). |
 | `then.message` | string | absent | Custom message returned in the `403` body when `then.action = "block"`. |
-
-> **Note:** `"redact"` and `"log_only"` actions are currently treated as
-> `"allow"` by the policy engine (they do not yet perform redaction
-> themselves — use `[stages.pii_redactor]` for redaction). They are reserved
-> for future use and accepted for forward-compatibility.
 
 ### `when` condition fields
 
@@ -358,7 +353,7 @@ Always matches. Useful as a final catch-all rule.
 |-------|------|---------|-------------|
 | `log_level` | `"trace"` \| `"debug"` \| `"info"` \| `"warn"` \| `"error"` | `"info"` | Log verbosity, passed to `tracing_subscriber::EnvFilter`. |
 | `log_format` | `"pretty"` \| `"json"` | `"pretty"` | Log output format. `"json"` is recommended for production log aggregation (Datadog, Splunk, Loki). |
-| `metrics_port` | integer | `9090` | Reserved for a future release that serves `/metrics` on a separate port. Currently `/metrics` is served on `server.listen_addr()` alongside the proxy endpoints regardless of this setting. |
+| `metrics_port` | integer | `0` | Reserved for serving `/metrics` on a separate port, which is not implemented: `/metrics` is served on `server.listen_addr()` alongside the proxy endpoints. `0` means no separate port. |
 | `otlp_endpoint` | string | `""` | OpenTelemetry OTLP gRPC endpoint, e.g. `"http://localhost:4317"`. Empty disables OTLP export. Must start with `http://`, `https://`, or `grpc://` if set. Each scanned request exports a `guardrail.request` span (`request_id`, `model`, `provider`, `decision`, `http.status_code`, `entities_found`) with a child `guardrail.stage.<stage>` span per stage (`decision`, `entities_found`) and a `guardrail.upstream.forward` span (`upstream_url`, `http.status_code`). Resource `service.name` is `guardrail-rs`. Read at startup only. |
 | `audit_log` | table | *(see below)* | Structured NDJSON audit log settings. |
 
@@ -423,6 +418,7 @@ including:
 - `stages.toxicity.scan_roles`, if the stage is enabled, must be non-empty and contain only `system`, `user`, `assistant` or `tool`.
 - Each `policy.rules[i].name` must be non-empty.
 - Each policy rule's `when` table must set at least one condition field.
+- No policy rule may set `then.action = "redact"` (not implemented).
 - `observability.log_level` must be one of the five valid levels.
 - `observability.log_format` must be `"pretty"` or `"json"`.
 - `observability.otlp_endpoint`, if non-empty, must start with `http://`, `https://`, or `grpc://`.
