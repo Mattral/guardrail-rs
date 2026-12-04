@@ -1,4 +1,4 @@
-//! TOML configuration schema — matches §9 of the project spec exactly.
+//! TOML configuration schema.
 //!
 //! The canonical TOML shape is:
 //!
@@ -813,7 +813,7 @@ pub struct PolicyConfig {
     pub rules: Vec<PolicyRuleConfig>,
 }
 
-/// A single policy rule using the `when`/`then` TOML shape from the spec.
+/// A single policy rule, in the `when`/`then` TOML shape.
 ///
 /// # Example
 ///

@@ -63,6 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- Removed `.github/NEXT_PUSH_ISSUE.md`, an old working note, and the
+  references to an internal spec in code comments and older CHANGELOG
+  entries.
 - Configuration: which settings a reload applies, memory when a reload
   loads a model again, running several instances, and the names reserved
   for per-route and per-tenant configuration. `audit_log.max_size_mb` is
@@ -1235,8 +1238,7 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
   dry-run job — without this gating, every commit to `main` would have
   also tried to build cross-platform release binaries and push a Docker
   image, which is wrong.
-- **Known, expected limitation, documented in the job's own comments and
-  in `.github/NEXT_PUSH_ISSUE.md`:** `cargo publish --dry-run` resolves
+- **Known, expected limitation, documented in the job's own comments:** `cargo publish --dry-run` resolves
   path-dependencies via their `version` requirement against the live
   registry, the same way a real publish does — so this job is expected to
   fail for every crate except `guardrail-core` until `guardrail-core` (and
@@ -1244,7 +1246,7 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
   least once. Marked `continue-on-error: true` for exactly this reason.
   After the first real release, all 5 should pass.
 
-**Caller authentication (`[auth]`) — enforced at runtime (spec §8/§9)**
+**Caller authentication (`[auth]`) — enforced at runtime**
 - `server.rs` checks `X-Guardrail-Key` against `config.auth.keys` before
   reading the request body (fail fast). `/healthz` and `/metrics` are
   exempt. The header is stripped before forwarding upstream — the LLM
@@ -1257,7 +1259,7 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
   "out of scope" to in-scope item 6, with residual-risk notes (not
   constant-time, no revocation list).
 
-**`Classifier` backend trait (spec §7)**
+**`Classifier` backend trait**
 - `guardrail_classifiers::classifier::Classifier<Input, Output>` —
   low-level, backend-agnostic interface for classification backends,
   decoupling stage implementations from execution environment.
@@ -1272,7 +1274,7 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
 - Comprehensive tests including rstest table-driven threshold cases and a
   proptest no-panic property.
 
-**OpenTelemetry distributed tracing (spec §10)**
+**OpenTelemetry distributed tracing**
 - `guardrail_proxy::telemetry` module: `build_otel_layer` returns a
   layered `tracing_subscriber` OTel OTLP exporter; `shutdown_tracer_provider`
   flushes buffered spans on exit.
@@ -1286,7 +1288,7 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
   `SdkTracerProvider` for correct process-lifetime ownership.
 - `OtelError` error type with `ExporterBuild` and `ProviderInstall` variants.
 
-**Audit record shape corrected to match spec §10 exactly**
+**Audit record shape corrected**
 - `AuditRecord` rewritten with: `timestamp` (ISO 8601, `Z`-suffix,
   millisecond precision, allocation-free — no `chrono` dependency),
   `stage`, `score`, `code`, `pii_entities_found`, `latency_pipeline_ms`,
@@ -1331,20 +1333,20 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
   layer + audit-log layer (target-filtered, independent of `log_level`)
   + OTel layer, returning a `WorkerGuard` held for the process lifetime.
 
-**SIGHUP hot-reload (spec §14)**
+**SIGHUP hot-reload**
 - On Unix, `guardrail run` spawns a task that listens for SIGHUP and
   calls `ConfigHandle::reload()` without dropping any in-flight
   connections. Reload failures are logged; the previous configuration
   stays active.
 
-**Environment variable overlay and `GUARDRAIL_CONFIG` (spec §14)**
+**Environment variable overlay and `GUARDRAIL_CONFIG`**
 - `GUARDRAIL_UPSTREAM`, `GUARDRAIL_PORT`, `GUARDRAIL_LOG_LEVEL`,
   `GUARDRAIL_OTLP_ENDPOINT` override the corresponding TOML fields at
   startup and on reload.
 - `guardrail-cli`'s `--config` flag on all three subcommands (`run`,
   `validate`, `check`) falls back to the `GUARDRAIL_CONFIG` environment
   variable (via clap's `env` feature) if the flag isn't given, then to
-  `guardrail.toml`, matching the spec's documented usage exactly. This
+  `guardrail.toml`, as the docs describe. This
   had previously only been mentioned as a caveat in a code comment, never
   implemented.
 
@@ -1357,14 +1359,14 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
 - Grafana dashboard updated with panels for all new metrics, including an
   `active_connections` stat panel.
 
-**Config schema rewritten to match spec §9 exactly**
+**Config schema rewritten**
 - `[server] host/port/workers/max_body_size_bytes` with a
   `.listen_addr()` helper, `[upstream] url/timeout_secs/connect_timeout`,
   `[auth] require_key/keys`,
   `[pipeline] request_stages/response_stages/on_error` ordering arrays,
   per-stage `action: block|redact|log_only`,
   `[stages.pii_redactor.replacements]` custom tokens, `[[policy.rules]]`
-  using the spec's `when`/`then` TOML nesting,
+  using `when`/`then` TOML nesting,
   `[observability.audit_log] path/max_size_mb`.
 - `validate.rs` rewritten with full coverage: unknown stage IDs, unknown
   PII entity types, auth key requirements, ONNX model path existence,
@@ -1374,7 +1376,7 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
   hot-reloadable response-side redaction; `loader::build_response_redactor`
   constructs it from the same entity list as the request-side stage.
 
-**`GuardrailError::Upstream` error-type fix (spec §11)**
+**`GuardrailError::Upstream` error-type fix**
 - Now `#[from] reqwest::Error` behind an optional `reqwest-errors`
   feature (enabled by default for `guardrail-proxy`), giving
   `?`-ergonomics and structured error inspection (`.is_timeout()`,
@@ -1385,24 +1387,23 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
   `reqwest` errors (non-routable address, connection-refused) instead of
   constructing synthetic string-based ones.
 
-**Workspace-level full-pipeline benchmark (spec §13)**
+**Workspace-level full-pipeline benchmark**
 - `crates/guardrail-test-suite/benches/pipeline.rs`: `bench_regex_stage`,
-  `bench_full_pipeline_regex_only` (mirrors the spec's example almost
-  verbatim), `bench_full_pipeline_by_size` (512B/4KB/8KB scaling),
+  `bench_full_pipeline_regex_only`, `bench_full_pipeline_by_size` (512B/4KB/8KB scaling),
   `bench_full_pipeline_blocked_short_circuit`. Lives in
   `guardrail-test-suite` rather than a root `benches/` directory since the
   workspace root is virtual and has no crate to attach a `[[bench]]`
   target to.
 - `Pipeline::builder()` convenience constructor in `guardrail-core`
   (equivalent to `PipelineBuilder::default()`), added so benchmark and
-  example code can match the spec's example syntax exactly.
+  example code read the same way.
 - New CI job `pipeline-latency-gate` in `benchmarks.yml`: hard-fails if
   any full-pipeline benchmark case exceeds 5ms (5x the 1ms p99 target),
   separate from the existing soft 150%-regression alert on classifier
   microbenchmarks.
 - `just bench-pipeline` / `just bench-all` recipes.
 
-**Developer experience and examples (spec §14)**
+**Developer experience and examples**
 - `tests/fixtures/`: `clean_prompts.json`, `injection_prompts.json`,
   `pii_prompts.json`, `policy_cases.json`, plus a `README.md` documenting
   shape and manual smoke-test usage.
@@ -1423,7 +1424,7 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
 - `codecov.yml` — 80% project threshold, 70% patch threshold.
 - `book.toml` + `docs/SUMMARY.md` — mdBook configuration.
 
-**Documentation (spec §17)**
+**Documentation**
 - `docs/threat-model.md` — in-scope threats and mitigations, residual
   risks, out-of-scope threats, and security properties.
 - `docs/stage-api.md` — complete Stage API reference: contract,
@@ -1437,13 +1438,12 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
   `guardrail-config`, `guardrail-proxy`) now have explicit "Further
   reading" links to the configuration reference, threat model, and
   changelog in their top-level rustdoc — closing a gap where none of
-  them had this despite otherwise meeting the spec's other three
-  crate-doc requirements. `guardrail-classifiers` and `guardrail-config`
+  them had this. `guardrail-classifiers` and `guardrail-config`
   also gained a working doctest example and (for `guardrail-config`) a
   feature-flags table, neither of which existed before. `guardrail-proxy`
   gained `#![deny(missing_docs)]`, matching its sibling crates.
 
-**CI/CD (spec §15)**
+**CI/CD**
 - `ci.yml`: `cargo nextest --profile ci`, JUnit artifact upload,
   Windows + macOS + beta-Rust matrix, `no-default-features` job, a fixed
   coverage job (single tarpaulin run → Codecov upload → 80% gate), a
@@ -1536,33 +1536,25 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
   (enables audit-log JSON inclusion); `RedactionRecord` documents the
   byte-offset caveat across multi-entity redaction passes.
 - `examples/minimal.py` renamed to `examples/python_client.py` to match
-  the spec's literal filename (§14); all cross-references updated.
+  what it is; all cross-references updated.
 - `crates/guardrail-classifiers/examples/custom_stage.rs` moved to
-  `crates/guardrail-cli/examples/custom_stage.rs` to match the spec's
-  directory tree (§14), which lists it alongside `minimal.rs` under
-  `crates/guardrail-cli/examples/`. Costs nothing — `guardrail-cli`
+  `crates/guardrail-cli/examples/custom_stage.rs`, next to `minimal.rs`.
+  Costs nothing — `guardrail-cli`
   already depends on both `guardrail-core` and `guardrail-classifiers`
   directly.
 
 ### Fixed
 
-**`Pipeline::run` now correctly returns `Decision::Redact` (resolves a tension between spec §6 and §10)**
+**`Pipeline::run` now correctly returns `Decision::Redact`**
 - `Pipeline::run_with_observer` previously always collapsed a successful
   redaction down to `Decision::Allow` by the time it returned to the
   caller — even when a stage correctly returned `Decision::Redact`
   internally. The redacted (`mutated`) request *did* flow through to
   subsequent stages correctly; only the final decision object reaching
   the caller was wrong.
-- **Note:** this matches the spec's own §6 illustrative `Pipeline::run`
-  code sample exactly (its loop also unconditionally returns
-  `Ok((Decision::Allow, req))` after applying any `Redact`'s `mutated`
-  request). This change is therefore a deliberate divergence from that
-  literal code sample, made because §10's audit-log example includes a
-  `pii_entities_found` field, and the OTel trace spec calls for a
-  per-stage `entities_found` attribute — both hard to read as meaningful
-  if `Decision::Redact` can never reach the code that populates them. See
-  `.github/NEXT_PUSH_ISSUE.md` for the full reasoning and an explicit note
-  on how to revert this specific change if that reasoning is wrong.
+- The audit record's `pii_entities_found` field and the per-stage
+  `entities_found` trace attribute depend on `Decision::Redact` reaching
+  the code that fills them in.
 - Fixed by having `run_with_observer` accumulate every redacting stage's
   reason and entity list across the loop and return `Decision::Redact`
   (joining reasons with `"; "`, de-duplicating entities) as the final
@@ -1589,8 +1581,7 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
   precedence (block always wins, since it's the stronger guarantee); and
   that the mutated request correctly flows to and through subsequent
   stages. `Pipeline::run`'s rustdoc gained a worked doctest demonstrating
-  the fixed behavior and explicitly noting the divergence from the §6
-  code sample.
+  the fixed behavior.
 
 **crates.io publish workflow — two real release-blocking bugs found and fixed**
 - `release.yml`'s `publish` job claimed "Trusted Publishing" but actually

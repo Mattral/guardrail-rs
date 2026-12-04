@@ -1,4 +1,4 @@
-//! NDJSON audit log writer (spec §10).
+//! NDJSON audit log writer.
 //!
 //! When `observability.audit_log.enabled = true`, every pipeline decision is
 //! written as a newline-delimited JSON record to `observability.audit_log.path`.

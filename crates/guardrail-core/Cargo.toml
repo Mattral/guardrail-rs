@@ -29,7 +29,7 @@ tokio       = { workspace = true, features = ["time"] }
 [features]
 default = []
 # Enables `reqwest::Error` as the inner type of `GuardrailError::Upstream`,
-# matching the spec exactly. Off by default to keep guardrail-core's
+# so `?` works on reqwest calls. Off by default to keep guardrail-core's
 # dependency footprint minimal; guardrail-proxy enables this feature.
 reqwest-errors = ["reqwest"]
 
