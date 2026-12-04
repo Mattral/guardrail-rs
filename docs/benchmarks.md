@@ -682,6 +682,25 @@ python3 -I contrib/load-test/memory_in_flight.py --n 8 --kind image \
     --upstream sse:8 --stream --wave2 --cpus 0-1 --repeat 3
 ```
 
+### Memory during a reload
+
+`contrib/load-test/reload-memory.sh`: the release binary on 2 logical CPUs
+with both ONNX stages (one session each, `intra_threads = 2`), idle; the
+configuration file is changed, the proxy gets `SIGHUP`, and the peak
+resident set across the reload is read 20 s later. One local run per row,
+2026-12-04 (two for the threshold rows):
+
+| reload that changes | before | peak during reload | 20 s after |
+|---|---:|---:|---:|
+| a threshold, 0.7.0 behaviour (every model loaded again) | 1631–1642 MiB | 3209–3237 MiB | 2446–2561 MiB |
+| a threshold, models reused | 1628–1663 MiB | 1631–1666 MiB | 1631–1666 MiB |
+| `[onnx] sessions` 1 → 2 (models loaded again) | 1644 MiB | 4531 MiB | 3757 MiB |
+
+Until the models were reused, every reload loaded both models again while
+the old ones were still held, about 1.6 GB more at the peak, and 0.8–0.9 GB
+stayed resident afterwards (freed memory stays with the allocator). Now a
+reload that doesn't change a model's paths or pool settings costs a few MiB.
+
 ### Full pipeline: measured, gated, and passing (single-run snapshot)
 
 Unlike the classifier microbenchmarks above, `guardrail-test-suite/benches/pipeline.rs`

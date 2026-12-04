@@ -37,6 +37,9 @@ Open work, grouped by what it needs to run. Measurements go in
   [long input](threat-model.md#long-input-to-the-onnx-stages)). With
   permits weighted by window count, one 16-window request would take as
   much of the pool as 16 short ones.
+- [ ] Read `auth.keys` from a file or an environment variable
+  (`auth.keys_file`, `GUARDRAIL_AUTH_KEYS`), so keys can come from a
+  secret store instead of the configuration file.
 - [ ] A limit on request body bytes in flight, as a finer bound than
   `server.max_concurrent_requests` (which counts requests, whatever their
   size).
@@ -92,6 +95,8 @@ deployments. Each step is a measurement or a test, and none is scheduled.
   audit records and metrics don't depend on which instance served a
   request, and that no request needs state held by another instance.
 
-The 1.0 config review checks that no key prevents per-route or per-tenant
-policy or multi-instance use later. Where a later key would need a
-namespace, the review reserves it without implementing it.
+The 1.0 config review found no key that prevents per-route or per-tenant
+policy or multi-instance use later, and reserved the names those would use
+([configuration](configuration.md#configuration-reference)): `[[routes]]`,
+`[tenants.<name>]`, table entries in `auth.keys`, and `when.route` /
+`when.tenant` policy conditions. None of them is implemented.

@@ -383,6 +383,43 @@ fn log_queue_limit(stage: &str, max_queued: usize, mode: guardrail_core::pipelin
 ///
 /// Returns [`ConfigLoadError::StageBuild`] if a stage's patterns fail to compile.
 pub fn build_pipeline(config: &Config) -> Result<Pipeline, ConfigLoadError> {
+    build_pipeline_reusing(config, &LoadedModels::default()).map(|(pipeline, _)| pipeline)
+}
+
+/// The ONNX models a pipeline was built with, kept by [`ConfigHandle`] so a
+/// reload can reuse them. Each stage's model is loaded once per set of
+/// paths and runtime options: a reload that changes only thresholds,
+/// limits or actions keeps the loaded sessions, and doesn't hold two copies
+/// of the model while the old pipeline drains.
+#[derive(Default)]
+struct LoadedModels {
+    #[cfg(feature = "onnx")]
+    onnx_injection: Option<(OnnxModelKey, guardrail_classifiers::OnnxInjectionClassifier)>,
+    #[cfg(feature = "onnx")]
+    toxicity: Option<(OnnxModelKey, guardrail_classifiers::ToxicityClassifier)>,
+}
+
+/// What a loaded ONNX model depends on: change any of it and the model is
+/// loaded again.
+#[cfg(feature = "onnx")]
+#[derive(Debug, Clone, PartialEq)]
+struct OnnxModelKey {
+    model_path: String,
+    tokenizer_path: String,
+    options: guardrail_classifiers::onnx::OnnxRuntimeOptions,
+}
+
+/// Like [`build_pipeline`], reusing the ONNX models in `previous` whose
+/// [`OnnxModelKey`] hasn't changed. Returns the models the new pipeline
+/// uses, for the next reload.
+fn build_pipeline_reusing(
+    config: &Config,
+    previous: &LoadedModels,
+) -> Result<(Pipeline, LoadedModels), ConfigLoadError> {
+    #[cfg(not(feature = "onnx"))]
+    let _ = previous;
+    #[allow(unused_mut)]
+    let mut models = LoadedModels::default();
     let mut builder = PipelineBuilder::default();
     // Stages without their own `on_error` use the pipeline-wide setting.
     let default_mode = config.pipeline.on_error.fail_mode();
@@ -400,18 +437,30 @@ pub fn build_pipeline(config: &Config) -> Result<Pipeline, ConfigLoadError> {
 
             #[cfg(feature = "onnx")]
             "onnx_injection" if config.stages.onnx_injection.enabled => {
-                let model_path = &config.stages.onnx_injection.model_path;
-                let tokenizer_path = &config.stages.onnx_injection.tokenizer_path;
-                let classifier = guardrail_classifiers::OnnxInjectionClassifier::load_with_options(
-                    model_path,
-                    tokenizer_path,
-                    config.stages.onnx_injection.threshold,
-                    onnx_runtime_options(config),
-                )
-                .map_err(|source| ConfigLoadError::StageBuild {
-                    stage: "onnx_injection".into(),
-                    source,
-                })?;
+                let settings = &config.stages.onnx_injection;
+                let key = OnnxModelKey {
+                    model_path: settings.model_path.clone(),
+                    tokenizer_path: settings.tokenizer_path.clone(),
+                    options: onnx_runtime_options(config),
+                };
+                let loaded = match &previous.onnx_injection {
+                    Some((old, classifier)) if *old == key => {
+                        tracing::info!(stage = "onnx_injection", "reusing the loaded model");
+                        classifier.clone()
+                    }
+                    _ => guardrail_classifiers::OnnxInjectionClassifier::load_with_options(
+                        &key.model_path,
+                        &key.tokenizer_path,
+                        settings.threshold,
+                        key.options,
+                    )
+                    .map_err(|source| ConfigLoadError::StageBuild {
+                        stage: "onnx_injection".into(),
+                        source,
+                    })?,
+                };
+                models.onnx_injection = Some((key, loaded.clone()));
+                let classifier = loaded.with_threshold(settings.threshold);
                 let action = config.stages.onnx_injection.action;
                 warn_if_redact_on_detection_stage("onnx_injection", action);
                 let classifier = classifier
@@ -436,18 +485,30 @@ pub fn build_pipeline(config: &Config) -> Result<Pipeline, ConfigLoadError> {
 
             #[cfg(feature = "onnx")]
             "toxicity" if config.stages.toxicity.enabled => {
-                let model_path = &config.stages.toxicity.model_path;
-                let tokenizer_path = &config.stages.toxicity.tokenizer_path;
-                let classifier = guardrail_classifiers::ToxicityClassifier::load_with_options(
-                    model_path,
-                    tokenizer_path,
-                    config.stages.toxicity.threshold,
-                    onnx_runtime_options(config),
-                )
-                .map_err(|source| ConfigLoadError::StageBuild {
-                    stage: "toxicity".into(),
-                    source,
-                })?;
+                let settings = &config.stages.toxicity;
+                let key = OnnxModelKey {
+                    model_path: settings.model_path.clone(),
+                    tokenizer_path: settings.tokenizer_path.clone(),
+                    options: onnx_runtime_options(config),
+                };
+                let loaded = match &previous.toxicity {
+                    Some((old, classifier)) if *old == key => {
+                        tracing::info!(stage = "toxicity", "reusing the loaded model");
+                        classifier.clone()
+                    }
+                    _ => guardrail_classifiers::ToxicityClassifier::load_with_options(
+                        &key.model_path,
+                        &key.tokenizer_path,
+                        settings.threshold,
+                        key.options,
+                    )
+                    .map_err(|source| ConfigLoadError::StageBuild {
+                        stage: "toxicity".into(),
+                        source,
+                    })?,
+                };
+                models.toxicity = Some((key, loaded.clone()));
+                let classifier = loaded.with_threshold(settings.threshold);
                 let action = config.stages.toxicity.action;
                 warn_if_redact_on_detection_stage("toxicity", action);
                 let classifier = classifier
@@ -486,9 +547,10 @@ pub fn build_pipeline(config: &Config) -> Result<Pipeline, ConfigLoadError> {
     if timeout_ms > 0 {
         warn_if_timeout_fails_open(config);
     }
-    Ok(builder
+    let pipeline = builder
         .stage_timeout((timeout_ms > 0).then(|| std::time::Duration::from_millis(timeout_ms)))
-        .build())
+        .build();
+    Ok((pipeline, models))
 }
 
 /// `action = "redact"` has no meaning for a stage that detects rather than
@@ -645,6 +707,45 @@ pub fn build_response_redactor(config: &Config) -> Result<Option<PiiRedactor>, C
     build_pii_redactor(config)
 }
 
+/// Settings read only at startup whose value differs between `old` and
+/// `new`: a reload keeps the old value in effect.
+fn startup_only_changes(old: &Config, new: &Config) -> Vec<&'static str> {
+    let (oo, no) = (&old.observability, &new.observability);
+    let (oa, na) = (&oo.audit_log, &no.audit_log);
+    [
+        ("server.host", old.server.host != new.server.host),
+        ("server.port", old.server.port != new.server.port),
+        ("server.workers", old.server.workers != new.server.workers),
+        (
+            "server.max_concurrent_requests",
+            old.server.max_concurrent_requests != new.server.max_concurrent_requests,
+        ),
+        (
+            "upstream.connect_timeout_secs",
+            old.upstream.connect_timeout_secs != new.upstream.connect_timeout_secs,
+        ),
+        ("observability.log_level", oo.log_level != no.log_level),
+        ("observability.log_format", oo.log_format != no.log_format),
+        (
+            "observability.metrics_port",
+            oo.metrics_port != no.metrics_port,
+        ),
+        (
+            "observability.otlp_endpoint",
+            oo.otlp_endpoint != no.otlp_endpoint,
+        ),
+        ("observability.audit_log.enabled", oa.enabled != na.enabled),
+        ("observability.audit_log.path", oa.path != na.path),
+        (
+            "observability.audit_log.max_size_mb",
+            oa.max_size_mb != na.max_size_mb,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(key, changed)| changed.then_some(key))
+    .collect()
+}
+
 /// A hot-reloadable handle to the current [`Config`] and [`Pipeline`].
 ///
 /// Wraps both in [`ArcSwap`] so that [`ConfigHandle::pipeline`] can be called
@@ -673,6 +774,9 @@ pub struct ConfigHandle {
     /// Wrapped in an extra `Option` layer so `ArcSwap` always holds a value
     /// (an empty `Arc<None>` when response redaction is disabled).
     response_redactor: ArcSwap<Option<PiiRedactor>>,
+    /// The ONNX models the current pipeline uses; the lock also keeps two
+    /// reloads from running at once.
+    models: std::sync::Mutex<LoadedModels>,
 }
 
 impl ConfigHandle {
@@ -684,7 +788,7 @@ impl ConfigHandle {
     pub fn load(path: impl AsRef<Path>) -> Result<Self, ConfigLoadError> {
         let path = path.as_ref().to_path_buf();
         let config = load_config(&path)?;
-        let pipeline = build_pipeline(&config)?;
+        let (pipeline, models) = build_pipeline_reusing(&config, &LoadedModels::default())?;
         let response_redactor = build_response_redactor(&config)?;
 
         Ok(Self {
@@ -692,6 +796,7 @@ impl ConfigHandle {
             config: ArcSwap::from_pointee(config),
             pipeline: ArcSwap::from_pointee(pipeline),
             response_redactor: ArcSwap::from_pointee(response_redactor),
+            models: std::sync::Mutex::new(models),
         })
     }
 
@@ -707,14 +812,24 @@ impl ConfigHandle {
     /// If reloading fails for any reason, the **existing** configuration and
     /// pipeline remain active and an error is returned describing the failure.
     pub fn reload(&self) -> Result<(), ConfigLoadError> {
+        let mut models = self.models.lock().unwrap_or_else(|p| p.into_inner());
         let new_config = load_config(&self.path)?;
-        let new_pipeline = build_pipeline(&new_config)?;
+        let (new_pipeline, new_models) = build_pipeline_reusing(&new_config, &models)?;
         let new_response_redactor = build_response_redactor(&new_config)?;
+
+        let needs_restart = startup_only_changes(&self.config.load(), &new_config);
+        if !needs_restart.is_empty() {
+            tracing::warn!(
+                keys = %needs_restart.join(", "),
+                "these settings changed but only take effect at startup; restart to apply them"
+            );
+        }
 
         self.config.store(Arc::new(new_config));
         self.pipeline.store(Arc::new(new_pipeline));
         self.response_redactor
             .store(Arc::new(new_response_redactor));
+        *models = new_models;
 
         tracing::info!(path = %self.path.display(), "configuration reloaded");
         Ok(())
@@ -983,6 +1098,78 @@ action = "block"
         assert_eq!(handle.pipeline().len(), 2);
         handle.reload().unwrap();
         assert_eq!(handle.pipeline().len(), 2);
+    }
+
+    #[test]
+    fn test_startup_only_changes_are_named() {
+        let old: Config = toml::from_str(MINIMAL).unwrap();
+        assert!(startup_only_changes(&old, &old.clone()).is_empty());
+
+        let new: Config = toml::from_str(&format!(
+            "{MINIMAL}connect_timeout_secs = 3\n\n[observability]\nlog_level = \"debug\"\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            startup_only_changes(&old, &new),
+            ["upstream.connect_timeout_secs", "observability.log_level"]
+        );
+
+        // Settings read per request aren't listed.
+        let per_request: Config = toml::from_str(&format!(
+            "{MINIMAL}timeout_secs = 5\n\n[pipeline]\nstage_timeout_ms = 100\n"
+        ))
+        .unwrap();
+        assert!(startup_only_changes(&old, &per_request).is_empty());
+    }
+
+    /// A reload that changes only an ONNX stage's threshold or limits keeps
+    /// the loaded model; one that changes the model or the runtime options
+    /// loads it again.
+    #[cfg(feature = "onnx")]
+    #[test]
+    fn test_reload_reuses_unchanged_onnx_models() {
+        let fixture = |name: &str| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../guardrail-classifiers/tests/fixtures/onnx")
+                .join(name)
+                .to_string_lossy()
+                .replace('\\', "/")
+        };
+        let config = |threshold: f32, sessions: usize| {
+            format!(
+                "{MINIMAL}\n[pipeline]\non_error = \"allow\"\n\n\
+                 [onnx]\nsessions = {sessions}\nintra_threads = 1\n\n\
+                 [stages.onnx_injection]\nenabled = true\nthreshold = {threshold}\n\
+                 model_path = '{}'\ntokenizer_path = '{}'\n",
+                fixture("keyword_2class.onnx"),
+                fixture("tokenizer.json"),
+            )
+        };
+        let loaded = |handle: &ConfigHandle| {
+            handle
+                .models
+                .lock()
+                .unwrap()
+                .onnx_injection
+                .clone()
+                .unwrap()
+                .1
+        };
+
+        let f = write_temp_config(&config(0.85, 1));
+        let handle = ConfigHandle::load(f.path()).unwrap();
+        let first = loaded(&handle);
+
+        std::fs::write(f.path(), config(0.5, 1)).unwrap();
+        handle.reload().unwrap();
+        assert!(loaded(&handle).shares_model_with(&first), "threshold only");
+
+        std::fs::write(f.path(), config(0.5, 2)).unwrap();
+        handle.reload().unwrap();
+        assert!(
+            !loaded(&handle).shares_model_with(&first),
+            "sessions changed"
+        );
     }
 
     #[test]
