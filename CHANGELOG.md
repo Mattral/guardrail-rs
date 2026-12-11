@@ -58,6 +58,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650).
   Both need `serde_json`'s `raw_value` feature, which no crate in the
   build turns on. Lockfile only.
+- `rustix` 1.1.6 (was 1.1.5), for
+  [RUSTSEC-2026-0486](https://rustsec.org/advisories/RUSTSEC-2026-0486),
+  used only by tests through `tempfile`. `serde` 1.0.230 and
+  `pin-project-lite` 0.2.19 replace versions that were yanked. Lockfile
+  only.
 
 ### Changed
 
