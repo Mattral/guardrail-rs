@@ -52,6 +52,7 @@
 
 pub mod classifier;
 pub mod injection;
+pub mod normalize;
 pub mod pii;
 pub mod pii_stream;
 

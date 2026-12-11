@@ -137,6 +137,16 @@ Unknown IDs are rejected by validation.
 | `extra_rules` | array of strings | `[]` | Additional regex patterns appended to whichever rule set is active (bundled or `rules_file`). Checked the same way as `rules_file`. |
 | `action` | `"block"` \| `"log_only"` | `"block"` | What to do on a match. `"log_only"` logs via `tracing::warn!` but allows the request — use this to dry-run new rules. `"redact"` is accepted for backward compatibility but behaves like `"block"`, with a warning at load. |
 
+Rules, bundled or your own, are matched against the request text as sent
+and, when the text has non-ASCII characters, against a normalized copy:
+full-width and other compatibility forms become plain letters, accents and
+invisible characters (zero-width spaces, soft hyphens, bidirectional
+controls) are removed, and Cyrillic or Greek letters drawn like Latin ones
+become Latin letters in words that contain Latin letters. A rule that
+matches either one counts. Write rules for plain text; a rule with
+non-ASCII characters in it still matches the text as sent. Details and
+limits: [threat model](threat-model.md#1-prompt-injection-request-side).
+
 ## `[stages.pii_redactor]`
 
 | Field | Type | Default | Description |
