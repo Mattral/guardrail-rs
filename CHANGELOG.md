@@ -51,6 +51,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   AND no system prompt -> block`. `PolicyRuleConfig::describe` returns the
   same line.
 
+### Security
+
+- `serde_json` 1.0.157 (was 1.0.154), for
+  [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649)
+  and [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650).
+  Both need `serde_json`'s `raw_value` feature, which no crate in the
+  build turns on. Lockfile only.
+
 ### Changed
 
 - A reload keeps an ONNX stage's loaded model when its paths and `[onnx]`
