@@ -19,7 +19,7 @@ security control.
 | Crate | What lives there |
 |---|---|
 | `guardrail-core` | `Stage` trait, `Pipeline`, request and `Decision` types, policy engine |
-| `guardrail-classifiers` | regex injection scanner (`injection.rs`, rules in `src/rules/injection.rules`), PII redactor (`pii.rs`, `pii_stream.rs`), ONNX classifiers (`onnx.rs`, `classifier.rs`) |
+| `guardrail-classifiers` | regex injection scanner (`injection.rs`, rules in `src/rules/injection.rules`, text normalization before matching in `normalize.rs`), PII redactor (`pii.rs`, `pii_stream.rs`), ONNX classifiers (`onnx.rs`, `classifier.rs`) |
 | `guardrail-config` | TOML schema (`schema.rs`), validation (`validate.rs`), loading, hot reload and pipeline building (`loader.rs`) |
 | `guardrail-proxy` | HTTP server, routing and forwarding, SSE, metrics, audit log, telemetry |
 | `guardrail-cli` | the `guardrail` binary: `run`, `validate`, `check` |

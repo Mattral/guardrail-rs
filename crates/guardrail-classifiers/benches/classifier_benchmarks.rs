@@ -75,6 +75,44 @@ fn bench_regex_injection(c: &mut Criterion) {
     group.finish();
 }
 
+/// The injection scanner on 1 MiB of text in several scripts. Text with
+/// non-ASCII characters is normalized and, when that changes it, matched a
+/// second time; English text is matched once.
+fn bench_regex_injection_scripts(c: &mut Criterion) {
+    let scanner = RegexInjectionScanner::default();
+    let mut group = c.benchmark_group("regex_injection_scanner_1MiB");
+    group.sample_size(20);
+    for (name, unit) in [
+        ("english", "The quick brown fox jumps over the lazy dog. "),
+        ("japanese", "これは日本語の文章です。東京は大きな都市です。"),
+        ("korean", "한국어 문장입니다. 서울은 큰 도시입니다. "),
+        (
+            "russian",
+            "Это обычный текст на русском языке, без ничего особенного. ",
+        ),
+        (
+            "french",
+            "Le café est très bon à côté de l'hôtel, n'est-ce pas? ",
+        ),
+        ("full_width", "ｆｕｌｌ ｗｉｄｔｈ ｔｅｘｔ "),
+    ] {
+        let text = unit.repeat((1 << 20) / unit.len() + 1);
+        let req = GuardrailRequest::new(
+            vec![ChatMessage {
+                role: Role::User,
+                content: MessageContent::Text(text),
+            }],
+            "gpt-4o".into(),
+            Provider::OpenAI,
+        );
+        group.throughput(Throughput::Bytes(req.user_text().len() as u64));
+        group.bench_with_input(BenchmarkId::from_parameter(name), &req, |b, req| {
+            b.iter(|| scanner.evaluate_sync(req));
+        });
+    }
+    group.finish();
+}
+
 fn bench_pii_redaction(c: &mut Criterion) {
     let redactor = PiiRedactor::default();
     let mut group = c.benchmark_group("pii_redactor");
@@ -228,6 +266,7 @@ fn bench_onnx(_c: &mut Criterion) {}
 criterion_group!(
     benches,
     bench_regex_injection,
+    bench_regex_injection_scripts,
     bench_pii_redaction,
     bench_pii_stream,
     bench_full_pipeline_async,

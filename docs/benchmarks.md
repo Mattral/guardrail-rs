@@ -802,6 +802,30 @@ model token latency. A first version that retried on every delta measured
 cargo bench -p guardrail-classifiers --bench classifier_benchmarks -- pii_stream
 ```
 
+### Injection rules on non-English text
+
+`regex_injection` on 1 MiB of one repeated sentence per script, before and
+after text normalization was added (the same code with normalization
+switched off, then on). One local run, 2026-12-11: 8 physical cores / 16
+threads, 23 GiB of memory available, Rust 1.99.1. Criterion point
+estimates:
+
+| Text | Before | After | What normalization does with it |
+|------|-------:|------:|---------------------------------|
+| English | 3.27 ms | 3.34 ms | nothing (ASCII is matched once) |
+| Japanese | 2.13 ms | 5.01 ms | reads it, keeps it |
+| Korean | 2.15 ms | 4.15 ms | reads it, keeps it |
+| Russian | 2.13 ms | 5.96 ms | reads it, keeps it |
+| French (accented letters) | 2.61 ms | 10.8 ms | removes accents, matches again |
+| Full-width letters | 2.16 ms | 11.7 ms | rewrites it, matches again |
+
+Short requests are not measurably affected: ASCII text skips
+normalization, and the cost scales with length.
+
+```bash
+cargo bench -p guardrail-classifiers --bench classifier_benchmarks -- regex_injection_scanner_1MiB
+```
+
 ---
 
 ## Observed CI variance (why median, not "latest")

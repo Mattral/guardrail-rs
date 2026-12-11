@@ -36,8 +36,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `#[non_exhaustive]`, and `PolicyCondition` has an `All` variant and a
   `matches` method.
 
+- **Injection rules also match normalized text.** Text with non-ASCII
+  characters is matched as sent and again after full-width and other
+  compatibility forms become plain letters, accents and invisible
+  characters (zero-width spaces, soft hyphens, bidirectional controls) are
+  removed, and Cyrillic or Greek look-alike letters in Latin words become
+  Latin letters. This applies to `rules_file` and `extra_rules` too, so a
+  request that passed before can now be blocked. On the evaluation data it
+  flagged no additional benign prompt, nor any of 163,978 synthetic
+  business documents (Nemotron-PII) and Wikipedia comments checked
+  separately. `action =
+  "log_only"` shows what a rule set would block before you rely on it.
+
 ### Added
 
+- `guardrail_classifiers::normalize::normalize_for_matching`, the
+  normalization the injection scanner uses.
+- The detection evaluation disguises every injection nine ways (zero-width
+  spaces, soft hyphens, bidirectional isolates, full-width forms,
+  mathematical bold, Cyrillic look-alikes, accents, spaces between letters,
+  leetspeak) and records how many are still caught. Without normalization
+  the rules caught none of the disguised injections; with it they catch as
+  many as undisguised for the first seven, and none for the last two
+  (`eval/RESULTS.md`).
+- A benchmark of the injection scanner on 1 MiB of text in six scripts
+  (`regex_injection_scanner_1MiB`).
 - A SIGHUP reload logs a warning naming any changed setting that only
   takes effect at startup (`server.host`, `port`, `workers`,
   `max_concurrent_requests`, `upstream.connect_timeout_secs`,
@@ -66,6 +89,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The injection stage takes longer on long non-ASCII text, which it now
+  normalizes: per MiB, about 4–6 ms for Japanese, Korean or Russian and
+  11–12 ms for accented or full-width text, against 2–3 ms before. ASCII
+  text is unaffected ([benchmarks](docs/benchmarks.md#injection-rules-on-non-english-text)).
 - A reload keeps an ONNX stage's loaded model when its paths and `[onnx]`
   pool settings are unchanged, instead of loading every model again. On 2
   CPUs with both stages, a reload that changed a threshold went from

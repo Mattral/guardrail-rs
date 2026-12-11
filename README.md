@@ -90,6 +90,9 @@ Docker and Kubernetes setups are in
   the role-play jailbreaks they were developed on) and little else: 2% of
   a separate public injection dataset, and none of its held-out test split
   ([results and misses](https://github.com/Mattral/guardrail-rs/blob/main/eval/RESULTS.md)).
+  Text is normalized first, so full-width letters, look-alike Cyrillic
+  letters, accents and zero-width characters don't hide a phrase the rules
+  know.
 - **Personal data.** Emails, phone numbers, card numbers (Luhn-checked),
   SSNs, IP addresses and API keys are replaced before the request leaves.
   On a labelled PII dataset it removed over 99% of emails, SSNs, IP

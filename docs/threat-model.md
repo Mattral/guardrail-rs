@@ -54,6 +54,18 @@ persona.
   [deepset/prompt-injections](https://huggingface.co/datasets/deepset/prompt-injections),
   6 of 263 (2.3%), and none of the 60 in its held-out test split. It flags
   none of either dataset's benign prompts ([results](../eval/RESULTS.md)).
+- Text normalization before the rules (`guardrail_classifiers::normalize`).
+  Text with non-ASCII characters is also matched after full-width,
+  mathematical and other compatibility forms become plain letters, accents
+  and invisible characters (zero-width spaces and joiners, soft hyphens,
+  bidirectional controls, tag characters) are removed, and Cyrillic or
+  Greek look-alike letters become Latin ones. With every injection in the
+  evaluation sets disguised in one of those seven ways, the rules catch
+  as many as without the disguise; without normalization they caught none
+  ([disguised injections](../eval/RESULTS.md#disguised-injections)). It
+  does not undo spaces or punctuation between letters, leetspeak,
+  misspellings, other languages or paraphrase, and the look-alike table
+  covers Cyrillic and Greek only.
 - `OnnxInjectionClassifier` (optional, `onnx` feature) — DeBERTa-based
   classifier for paraphrased attempts the patterns miss. On the same
   dataset, at the default threshold, it catches 106 of 263 injections
@@ -61,8 +73,10 @@ persona.
   ([details](benchmarks.md#detection)).
 
 **Residual risk:** Highly novel injection techniques (new jailbreak styles,
-language-level obfuscation, multi-turn attacks across separate requests) may
-evade both layers. Defense-in-depth at the application layer — careful system
+obfuscation that normalization doesn't undo, such as spaced letters or
+leetspeak, translation, multi-turn attacks across separate requests) may
+evade both layers. The ONNX stages see the text as sent, not the normalized
+copy. Defense-in-depth at the application layer — careful system
 prompt design, output validation, tool sandboxing — remains essential.
 
 ### 2. PII leakage (request side)
@@ -380,6 +394,14 @@ injection rule can be searched by the lazy DFA. The same applies to custom
 `regex_injection` rules: one rule with a Unicode `\b` made the whole rule
 set scan non-ASCII text about 100 times slower. Such rules are now refused
 at startup, on reload and by `guardrail validate`; write `(?-u:\b)`.
+
+Normalizing text before the injection rules adds work for non-ASCII
+text: on 1 MiB of text, the stage took 5 ms for Japanese, 4 ms for Korean
+and 6 ms for Russian (2 ms before), where normalization leaves the words as
+they are, and 11–12 ms for French and full-width text (2–3 ms before),
+which it rewrites and matches a second time. English text is matched once,
+as before (3.3 ms). A 10 MiB request is the worst case: about 0.1 s on one
+worker thread ([benchmarks](benchmarks.md#injection-rules-on-non-english-text)).
 
 Memory still grows with the requests in flight, whatever their text:
 about 0.45 GB for 8 of these, 0.9 GB for 16 and 1.5 GB for 32.
