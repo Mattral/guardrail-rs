@@ -196,3 +196,8 @@ under load the ML checks can be skipped; `guardrail_stage_queue_full_total`
 counts it. The extra wait is at most about `max_queued_requests` times the
 time one request takes in the model on your hardware; raise it on faster
 machines ([configuration](configuration.md#stagesonnx_injection-and-stagestoxicity)).
+
+Long input is scored one window at a time, and the request queues again
+for each window, so a short request waits for the windows already being
+scored rather than for whole long inputs
+([long input](threat-model.md#long-input-to-the-onnx-stages)).
