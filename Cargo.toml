@@ -11,7 +11,7 @@ resolver = "2"
 
 [workspace.package]
 # Also bump the guardrail-* entries in [workspace.dependencies] below.
-version     = "0.7.0"
+version     = "1.0.0"
 edition     = "2021"
 # Keep in sync with the "MSRV (1.88)" job in .github/workflows/ci.yml and
 # the MSRV badge in README.md — all three should always agree. The onnx
@@ -33,10 +33,10 @@ keywords    = ["llm", "security", "proxy", "guardrail", "prompt-injection"]
 # Exact (`=`), so that each published crate builds only with the versions
 # of its siblings it was released with: items hidden from the docs (such as
 # most of guardrail-proxy) can then change in any release.
-guardrail-core        = { path = "crates/guardrail-core", version = "=0.7.0" }
-guardrail-classifiers = { path = "crates/guardrail-classifiers", version = "=0.7.0" }
-guardrail-config      = { path = "crates/guardrail-config", version = "=0.7.0" }
-guardrail-proxy       = { path = "crates/guardrail-proxy", version = "=0.7.0" }
+guardrail-core        = { path = "crates/guardrail-core", version = "=1.0.0" }
+guardrail-classifiers = { path = "crates/guardrail-classifiers", version = "=1.0.0" }
+guardrail-config      = { path = "crates/guardrail-config", version = "=1.0.0" }
+guardrail-proxy       = { path = "crates/guardrail-proxy", version = "=1.0.0" }
 # Async runtime. No features here: each crate turns on what it uses, so
 # embedding a library crate doesn't pull in all of tokio.
 tokio          = { version = "1", default-features = false }

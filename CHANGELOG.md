@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-14
+
+The first stable release. Within 1.x, a `guardrail.toml` that works with
+1.0 keeps working, and the `guardrail` commands and the documented Rust
+API (in `guardrail-proxy`: `run_server`, `ServerHandle` and `audit`) keep
+their meaning. Detection is not stronger because of the version number:
+the README and `eval/RESULTS.md` say what each check catches.
+
 ### Upgrading from 0.7.x
 
 - **A policy rule with `then.action = "redact"` is refused at load.** It
@@ -1730,7 +1738,8 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
   files, only showing inline code snippets — added explicit file
   pointers to all three.
 
-[Unreleased]: https://github.com/Mattral/guardrail-rs/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Mattral/guardrail-rs/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Mattral/guardrail-rs/compare/v0.7.0...v1.0.0
 [0.7.0]: https://github.com/Mattral/guardrail-rs/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Mattral/guardrail-rs/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Mattral/guardrail-rs/compare/v0.4.0...v0.5.0

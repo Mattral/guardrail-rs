@@ -5,8 +5,8 @@
 This document describes what guardrail-rs is designed to address, its explicit
 trust assumptions, and the threats it does **not** address.
 
-guardrail-rs is an experimental reverse proxy, not a verified security
-control. "In scope" below means a threat the project has mitigations for, not
+guardrail-rs is one extra layer in front of an LLM provider, not a
+verified security control. "In scope" below means a threat the project has mitigations for, not
 that those mitigations are effective. Prompt-injection detection is measured
 on public labelled data (see [`eval/`](../eval/README.md)), and the pattern
 rules catch few of those attacks. PII redaction is measured the same way

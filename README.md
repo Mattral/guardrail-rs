@@ -24,7 +24,7 @@ refuses it.
                    └─ breaks one of your rules?       refuse it (403)
 ```
 
-> **Status: experimental.** On a public set of labelled prompt injections,
+> **Detection is limited.** On a public set of labelled prompt injections,
 > the built-in pattern rules catch **2%** of them and the optional ML
 > model catches **40%**; the model also flagged 3 of 399 harmless prompts
 > (intervals and method in
@@ -168,21 +168,22 @@ needs no Python, GPU or model downloads unless you turn on the ML models.
 
 ## Where this is going
 
-guardrail-rs reaches **1.0** when:
+**1.0** means:
 
 1. **Detection is measured and stated.** Every check is measured on
    labelled data, with intervals and the method published, and the
-   defaults say plainly what they catch. Done for prompt injection, PII and
-   the optional toxicity model.
-2. **Load is bounded inside the proxy.** Done: requests in flight
+   defaults say plainly what they catch: prompt injection, PII and the
+   optional toxicity model.
+2. **Load is bounded inside the proxy.** Requests in flight
    (`server.max_concurrent_requests`, 16 by default), each ML model's
    queue (`max_queued_requests`, 4 by default), and long input, which the
    models score one window at a time so that it can't hold a session for
    its whole length.
-3. **Streaming is covered.** Done: response redaction works on every
-   streamed route, including the Responses API.
-4. **The configuration is stable.** No breaking changes to
-   `guardrail.toml` within 1.x.
+3. **Streaming is covered.** Response redaction works on every streamed
+   route, including the Responses API.
+4. **The configuration is stable.** A `guardrail.toml` that works with
+   1.0 keeps working within 1.x. The same goes for the `guardrail`
+   commands and the documented Rust API.
 
 **Decided for 1.0: errors fail open by default.** guardrail-rs is meant
 as one extra layer, so a check that breaks shouldn't take your app down
