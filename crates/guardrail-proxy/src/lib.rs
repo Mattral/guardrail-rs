@@ -23,30 +23,25 @@
 //!                   └─────────────┘
 //! ```
 //!
-//! ## Modules
+//! ## Supported API
 //!
-//! - [`server`]: the listener lifecycle — bind, accept, serve, shutdown
+//! [`run_server`], [`ServerHandle`] and the [`audit`] record types are this
+//! crate's supported API, covered by semver. The other modules are public
+//! so that the `guardrail` binary and the end-to-end tests can reach them,
+//! but they are hidden from these docs and may change in any release:
+//!
+//! - `server`: the listener lifecycle — bind, accept, serve, shutdown
 //! - `handler`: per-request routing and the core proxy flow (auth check →
 //!   parse → run pipeline → forward or block)
-//! - [`auth`]: caller authentication (`[auth]`), as a standalone, pure,
-//!   independently-testable predicate
-//! - [`error`]: HTTP error-response construction and upstream error
-//!   classification, shared by `handler`
-//! - [`state`]: internal connection-handler state and [`ServerHandle`] — the
-//!   data every connection handler needs, with no behavior of its own
-//! - [`forward`]: upstream request forwarding (streaming + non-streaming)
-//! - [`translate`]: conversion between raw JSON bodies and [`guardrail_core::GuardrailRequest`]
-//! - [`response`]: output-side PII redaction for non-streaming responses
-//! - [`telemetry`]: OpenTelemetry OTLP layer and per-request/stage span helpers
-//! - [`metrics`]: Prometheus metrics registry and recording helpers
-//! - [`audit`]: structured audit logging (tracing events + rotating NDJSON file)
-//! - [`audit_log`]: rotating NDJSON file layer for `tracing_subscriber`
-//!
-//! Each module above has one job. This separation exists so that, for
-//! example, the caller-authentication decision can be unit-tested as a pure
-//! function (`auth::is_authorized`) without spinning up a real TCP listener,
-//! while [`server`]'s own tests focus purely on proving the listener
-//! lifecycle works end to end.
+//! - `auth`: caller authentication (`[auth]`), as a pure predicate
+//! - `error`: HTTP error responses and upstream error classification
+//! - `state`: connection-handler state and [`ServerHandle`]
+//! - `forward`: upstream request forwarding (streaming + non-streaming)
+//! - `translate`: conversion between raw JSON bodies and [`guardrail_core::GuardrailRequest`]
+//! - `response` and `sse`: response-side PII redaction
+//! - `telemetry`: OpenTelemetry OTLP layer and span helpers
+//! - `metrics`: Prometheus metrics registry and recording helpers
+//! - `audit_log`: rotating NDJSON file layer for `tracing_subscriber`
 //!
 //! ## Feature flags
 //!
@@ -88,17 +83,28 @@
 #![warn(clippy::all)]
 
 pub mod audit;
+#[doc(hidden)]
 pub mod audit_log;
+#[doc(hidden)]
 pub mod auth;
+#[doc(hidden)]
 pub mod error;
+#[doc(hidden)]
 pub mod forward;
 pub(crate) mod handler;
+#[doc(hidden)]
 pub mod metrics;
+#[doc(hidden)]
 pub mod response;
+#[doc(hidden)]
 pub mod server;
+#[doc(hidden)]
 pub mod sse;
+#[doc(hidden)]
 pub mod state;
+#[doc(hidden)]
 pub mod telemetry;
+#[doc(hidden)]
 pub mod translate;
 
 pub use server::{run_server, ServerHandle};

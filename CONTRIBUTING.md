@@ -147,8 +147,9 @@ individually registered for [crates.io Trusted Publishing](https://crates.io/doc
 Change the version in two places in the root `Cargo.toml`:
 `[workspace.package].version`, and the four `guardrail-*` entries in
 `[workspace.dependencies]` (the version there is what a published crate
-requires of its siblings). Member crates take both from the workspace. The
-`version-pin-check` CI job fails if the two disagree.
+requires of its siblings, written exactly, as `=1.2.3`). Member crates take
+both from the workspace. The `version-pin-check` CI job fails if the two
+disagree or a pin is not exact.
 
 ## Reporting security issues
 
