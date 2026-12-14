@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `guardrail_core::policy::{PolicyCondition, PolicyAction}` are
   `#[non_exhaustive]`, and `PolicyCondition` has an `All` variant and a
   `matches` method.
+- Rust API: `guardrail-proxy`'s supported API is `run_server`,
+  `ServerHandle` and the `audit` module. Its other modules (`server`,
+  `state`, `auth`, `error`, `forward`, `translate`, `response`, `sse`,
+  `telemetry`, `metrics`, `audit_log`) stay public for the `guardrail`
+  binary and the tests, but are hidden from the docs and not covered by
+  semver. The internal crates depend on each other with exact versions
+  (`=`), so a published crate builds only with the siblings it was
+  released with.
 - **Injection rules also match normalized text.** Text with non-ASCII
   characters is matched as sent and again after full-width and other
   compatibility forms become plain letters, accents and invisible
