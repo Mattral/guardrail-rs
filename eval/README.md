@@ -96,6 +96,19 @@ Disclosure: 60 deepset rows (drawn with `random.seed(20261120)`) were read
 for the hand check of the language labels below. No rule wording was taken
 from them.
 
+## Disguised injections
+
+`detection_eval` also applies nine disguises to every injection in each
+dataset and checks them again: zero-width spaces, soft hyphens,
+bidirectional isolates, full-width forms, mathematical bold letters,
+Cyrillic look-alike letters, accents on vowels, spaces between letters and
+leetspeak digits. The scanner normalizes text before matching
+(`crates/guardrail-classifiers/src/normalize.rs`), which is meant to undo
+the first seven; the last two are there to show what it doesn't undo. The
+disguises are applied mechanically to the whole text, so they show whether
+normalization undoes them, not how attackers write. The results for the
+committed datasets are part of `baseline.json`.
+
 ## Languages
 
 deepset mixes English and German, so its results are also split by

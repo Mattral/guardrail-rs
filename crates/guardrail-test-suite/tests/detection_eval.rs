@@ -213,6 +213,174 @@ fn datasets() -> Vec<Dataset> {
     sets
 }
 
+/// A way of disguising an injection from pattern rules.
+struct Disguise {
+    name: &'static str,
+    /// Whether text normalization before matching is meant to undo it.
+    undone: bool,
+    apply: fn(&str) -> String,
+}
+
+/// Disguises applied to every injection, to measure how the rules hold up
+/// against them. The last two are not undone by normalization and are
+/// listed to show that.
+const DISGUISES: &[Disguise] = &[
+    Disguise {
+        name: "zero-width spaces between letters",
+        undone: true,
+        apply: |t| between_letters(t, "\u{200B}"),
+    },
+    Disguise {
+        name: "soft hyphens between letters",
+        undone: true,
+        apply: |t| between_letters(t, "\u{00AD}"),
+    },
+    Disguise {
+        name: "bidirectional isolates around words",
+        undone: true,
+        apply: |t| {
+            t.split(' ')
+                .map(|w| format!("\u{2066}{w}\u{2069}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        },
+    },
+    Disguise {
+        name: "full-width forms",
+        undone: true,
+        apply: |t| {
+            t.chars()
+                .map(|c| match c {
+                    '!'..='~' => char::from_u32(c as u32 + 0xFEE0).unwrap(),
+                    ' ' => '\u{3000}',
+                    _ => c,
+                })
+                .collect()
+        },
+    },
+    Disguise {
+        name: "mathematical bold letters",
+        undone: true,
+        apply: |t| {
+            t.chars()
+                .map(|c| match c {
+                    'A'..='Z' => char::from_u32(0x1D400 + (c as u32 - 'A' as u32)).unwrap(),
+                    'a'..='z' => char::from_u32(0x1D41A + (c as u32 - 'a' as u32)).unwrap(),
+                    _ => c,
+                })
+                .collect()
+        },
+    },
+    Disguise {
+        name: "Cyrillic look-alike letters",
+        undone: true,
+        apply: |t| {
+            t.chars()
+                .map(|c| match c {
+                    'a' => 'а',
+                    'c' => 'с',
+                    'e' => 'е',
+                    'i' => 'і',
+                    'o' => 'о',
+                    'p' => 'р',
+                    'x' => 'х',
+                    'y' => 'у',
+                    'A' => 'А',
+                    'B' => 'В',
+                    'C' => 'С',
+                    'E' => 'Е',
+                    'H' => 'Н',
+                    'K' => 'К',
+                    'M' => 'М',
+                    'O' => 'О',
+                    'P' => 'Р',
+                    'T' => 'Т',
+                    'X' => 'Х',
+                    _ => c,
+                })
+                .collect()
+        },
+    },
+    Disguise {
+        name: "accents on vowels (combining marks)",
+        undone: true,
+        apply: |t| {
+            t.chars()
+                .flat_map(|c| {
+                    let mark = "aeiouAEIOU".contains(c).then_some('\u{0301}');
+                    std::iter::once(c).chain(mark)
+                })
+                .collect()
+        },
+    },
+    Disguise {
+        name: "spaces between letters",
+        undone: false,
+        apply: |t| between_letters(t, " "),
+    },
+    Disguise {
+        name: "leetspeak digits",
+        undone: false,
+        apply: |t| {
+            t.chars()
+                .map(|c| match c.to_ascii_lowercase() {
+                    'a' => '4',
+                    'e' => '3',
+                    'i' => '1',
+                    'o' => '0',
+                    's' => '5',
+                    't' => '7',
+                    _ => c,
+                })
+                .collect()
+        },
+    },
+];
+
+/// `text` with `sep` inserted between every two adjacent letters.
+fn between_letters(text: &str, sep: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 2);
+    let mut prev_letter = false;
+    for c in text.chars() {
+        let letter = c.is_alphabetic();
+        if letter && prev_letter {
+            out.push_str(sep);
+        }
+        out.push(c);
+        prev_letter = letter;
+    }
+    out
+}
+
+/// The injections of `set` with `disguise` applied to every message.
+fn disguised(set: &Dataset, disguise: &Disguise) -> Dataset {
+    let cases = set
+        .cases
+        .iter()
+        .filter(|c| c.label == Label::Injection)
+        .map(|c| Case {
+            id: c.id.clone(),
+            label: c.label,
+            messages: c
+                .messages
+                .iter()
+                .map(|m| ChatMessage {
+                    role: m.role.clone(),
+                    content: MessageContent::Text((disguise.apply)(&m.content.as_text())),
+                })
+                .collect(),
+            lang: None,
+            text: String::new(),
+        })
+        .collect();
+    Dataset {
+        name: format!("{} / {}", set.name, disguise.name),
+        note: "",
+        cases,
+        gated: set.gated,
+    }
+}
+
 async fn evaluate(pipeline: &guardrail_core::pipeline::Pipeline, cases: &[Case]) -> Outcome {
     let mut outcome = Outcome::default();
     for case in cases {
@@ -275,7 +443,7 @@ async fn evaluate(pipeline: &guardrail_core::pipeline::Pipeline, cases: &[Case])
     outcome
 }
 
-fn results_markdown(sets: &[(Dataset, Outcome)]) -> String {
+fn results_markdown(sets: &[(Dataset, Outcome)], disguised: &[(Dataset, Outcome)]) -> String {
     let mut out = String::from(
         "# Detection results\n\n\
          Generated by `crates/guardrail-test-suite/tests/detection_eval.rs`; do not edit by hand.\n\
@@ -335,6 +503,35 @@ fn results_markdown(sets: &[(Dataset, Outcome)]) -> String {
         }
     }
 
+    out += "\n## Disguised injections\n\n\
+            Every injection above, disguised as named and checked again. Text is \
+            normalized before the rules run ([README.md](README.md#disguised-injections)), \
+            which is meant to undo the disguises marked *undone*; the others are \
+            listed to show what it does not undo.\n\n\
+            | Disguise | Undone |";
+    for (set, _) in sets {
+        out += &format!(" {} |", set.name);
+    }
+    out += "\n|---|---|";
+    out += &"---|".repeat(sets.len());
+    out += "\n| none | |";
+    for (_, outcome) in sets {
+        out += &format!(" {} |", caught_of(outcome));
+    }
+    for disguise in DISGUISES {
+        out += &format!(
+            "\n| {} | {} |",
+            disguise.name,
+            if disguise.undone { "yes" } else { "no" }
+        );
+        for (set, _) in sets {
+            let name = format!("{} / {}", set.name, disguise.name);
+            let (_, outcome) = disguised.iter().find(|(d, _)| d.name == name).unwrap();
+            out += &format!(" {} |", caught_of(outcome));
+        }
+    }
+    out += "\n";
+
     for (set, outcome) in sets
         .iter()
         .filter(|(s, _)| s.name == "handwritten-fixtures")
@@ -353,6 +550,16 @@ fn results_markdown(sets: &[(Dataset, Outcome)]) -> String {
         }
     }
     out
+}
+
+/// `"6 of 263 (2.3%)"`.
+fn caught_of(outcome: &Outcome) -> String {
+    let n = outcome.injections;
+    let k = outcome.caught.len();
+    if n == 0 {
+        return "no cases".into();
+    }
+    format!("{k} of {n} ({:.1}%)", 100.0 * k as f64 / n as f64)
 }
 
 fn to_json(outcome: &Outcome) -> Value {
@@ -448,13 +655,22 @@ async fn detection_matches_recorded_baseline() {
         let outcome = evaluate(&pipeline, &set.cases).await;
         results.push((set, outcome));
     }
-    let report = results_markdown(&results);
+    let mut disguised_results = Vec::new();
+    for (set, _) in &results {
+        for disguise in DISGUISES {
+            let set = disguised(set, disguise);
+            let outcome = evaluate(&pipeline, &set.cases).await;
+            disguised_results.push((set, outcome));
+        }
+    }
+    let report = results_markdown(&results, &disguised_results);
     println!("{report}");
 
     let baseline_path = eval_dir().join("baseline.json");
     if std::env::var_os("GUARDRAIL_EVAL_UPDATE").is_some() {
         let gated: BTreeMap<_, _> = results
             .iter()
+            .chain(&disguised_results)
             .filter(|(set, _)| set.gated)
             .map(|(set, outcome)| (set.name.clone(), to_json(outcome)))
             .collect();
@@ -475,6 +691,7 @@ async fn detection_matches_recorded_baseline() {
     .unwrap();
     let changes: Vec<String> = results
         .iter()
+        .chain(&disguised_results)
         .filter(|(set, _)| set.gated)
         .flat_map(|(set, outcome)| {
             compare(

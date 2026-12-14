@@ -64,11 +64,13 @@ Open work, grouped by what it needs to run. Measurements go in
 - [ ] Detection quality: the bundled injection rules catch 43% of
   jackhhao's jailbreak templates but 2.3% of deepset/prompt-injections and
   none of its held-out test split ([`eval/`](../eval/README.md)): deepset's
-  short task hijacks and German prompts need more than phrase rules. Next:
-  normalize text before matching (NFKC, remove zero-width and bidi
-  characters, map common look-alike characters), with an offset map so PII
-  redaction still lands on the original text. The evaluation test records
-  each change.
+  short task hijacks and German prompts need more than phrase rules. Text
+  is now normalized before the injection rules (compatibility forms,
+  accents, invisible characters, Cyrillic and Greek look-alikes); the
+  evaluation records how disguised injections fare. Open: the same for PII
+  redaction, which needs a map back to the original byte offsets so the
+  replacement lands on the text as sent (see the non-ASCII digits item
+  above).
 
 ## Direction (after 1.0, not planned)
 

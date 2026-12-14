@@ -62,6 +62,8 @@ opentelemetry-otlp   = { version = "0.33", features = ["grpc-tonic", "trace"] }
 # Regex
 regex = "1"
 regex-automata = "0.4"
+# Text normalization before the injection rules run (NFKD).
+unicode-normalization = "0.1"
 # Metrics
 # default-features = false drops the `protobuf` dependency (protobuf 2.28.0
 # carries RUSTSEC-2024-0437, an uncontrolled-recursion crash). We only ever

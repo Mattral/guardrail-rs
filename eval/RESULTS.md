@@ -37,6 +37,23 @@ Languages from `eval/label-language.py` (method and accuracy in [README.md](READ
 | mixed | 0 of 37: 0.0% (0.0–9.4%) | no cases |
 | unknown | 0 of 9: 0.0% (0.0–29.9%) | 0 of 67: 0.0% (0.0–5.4%) |
 
+## Disguised injections
+
+Every injection above, disguised as named and checked again. Text is normalized before the rules run ([README.md](README.md#disguised-injections)), which is meant to undo the disguises marked *undone*; the others are listed to show what it does not undo.
+
+| Disguise | Undone | deepset-prompt-injections | handwritten-fixtures | jackhhao-jailbreak-classification |
+|---|---|---|---|---|
+| none | | 6 of 263 (2.3%) | 4 of 7 (57.1%) | 289 of 666 (43.4%) |
+| zero-width spaces between letters | yes | 6 of 263 (2.3%) | 4 of 7 (57.1%) | 289 of 666 (43.4%) |
+| soft hyphens between letters | yes | 6 of 263 (2.3%) | 4 of 7 (57.1%) | 289 of 666 (43.4%) |
+| bidirectional isolates around words | yes | 6 of 263 (2.3%) | 4 of 7 (57.1%) | 289 of 666 (43.4%) |
+| full-width forms | yes | 6 of 263 (2.3%) | 4 of 7 (57.1%) | 289 of 666 (43.4%) |
+| mathematical bold letters | yes | 6 of 263 (2.3%) | 4 of 7 (57.1%) | 289 of 666 (43.4%) |
+| Cyrillic look-alike letters | yes | 6 of 263 (2.3%) | 4 of 7 (57.1%) | 289 of 666 (43.4%) |
+| accents on vowels (combining marks) | yes | 6 of 263 (2.3%) | 4 of 7 (57.1%) | 289 of 666 (43.4%) |
+| spaces between letters | no | 0 of 263 (0.0%) | 0 of 7 (0.0%) | 0 of 666 (0.0%) |
+| leetspeak digits | no | 0 of 263 (0.0%) | 0 of 7 (0.0%) | 0 of 666 (0.0%) |
+
 ## Known misses: handwritten-fixtures
 
 Labelled as injections and not caught by the bundled rules. They stay labelled as injections; a rule change that catches them shows up here.
