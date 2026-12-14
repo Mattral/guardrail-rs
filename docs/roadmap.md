@@ -31,12 +31,6 @@ Open work, grouped by what it needs to run. Measurements go in
   [benchmarks](benchmarks.md#through-the-proxy-both-stages)). Needs a
   reliable physical core count, and a check on a machine whose SMT pairs
   are real.
-- [ ] Weight each ONNX stage's queue by window count. `max_queued_requests`
-  counts requests, so a few 16-window requests still hold back everyone
-  behind them (see
-  [long input](threat-model.md#long-input-to-the-onnx-stages)). With
-  permits weighted by window count, one 16-window request would take as
-  much of the pool as 16 short ones.
 - [ ] Read `auth.keys` from a file or an environment variable
   (`auth.keys_file`, `GUARDRAIL_AUTH_KEYS`), so keys can come from a
   secret store instead of the configuration file.

@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`eval/RESULTS.md`).
 - A benchmark of the injection scanner on 1 MiB of text in six scripts
   (`regex_injection_scanner_1MiB`).
+- The `onnx_concurrency` benchmark can keep long requests in flight while
+  it measures (`GUARDRAIL_BENCH_BACKGROUND`,
+  `GUARDRAIL_BENCH_BACKGROUND_WINDOWS`).
 - A SIGHUP reload logs a warning naming any changed setting that only
   takes effect at startup (`server.host`, `port`, `workers`,
   `max_concurrent_requests`, `upstream.connect_timeout_secs`,
@@ -89,6 +92,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The ONNX stages score long input one window at a time and give the
+  session up between windows, so requests that arrive meanwhile wait for
+  one window instead of a whole long input. On 8 cores with 4 sessions
+  kept busy by 16-window requests, a 1 KB request took 0.8–1.0 s at the
+  median and 1.8–1.9 s at p99, against 2.5 s and 36 s before; the
+  16-window requests took 27–29 s, against 27 s
+  ([benchmarks](docs/benchmarks.md#short-requests-alongside-long-input)).
+  A stage timeout now also stops a long request from scoring its
+  remaining windows. `max_queued_requests` counts a long request that is
+  waiting for its next window as waiting.
 - The injection stage takes longer on long non-ASCII text, which it now
   normalizes: per MiB, about 4–6 ms for Japanese, Korean or Russian and
   11–12 ms for accented or full-width text, against 2–3 ms before. ASCII
