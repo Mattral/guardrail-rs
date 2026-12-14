@@ -138,6 +138,28 @@ jobs:
           rustc --version | grep -q '^rustc 1\.88\.'
           cargo check --workspace --all-targets
 
+  # `ort` declares a newer rust-version than the workspace, so the onnx
+  # feature has its own minimum. Raise it with `ort`, and in README.md,
+  # docs/onnx-models.md and docs/configuration.md.
+  msrv-onnx:
+    name: MSRV with onnx (1.92)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.92"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv-onnx
+      - name: cargo check --features onnx on 1.92
+        env:
+          RUSTUP_TOOLCHAIN: "1.92"
+        run: |
+          rustc --version
+          rustc --version | grep -q '^rustc 1\.92\.'
+          cargo check --workspace --all-targets --features guardrail-cli/onnx
+
   # ── Code coverage ──────────────────────────────────────────────────────────
   coverage:
     name: coverage (tarpaulin → Codecov)

@@ -10,6 +10,9 @@ jailbreaks, unusual phrasings, and non-English injection attempts. They are
 
 ## Building with ONNX support
 
+The `onnx` feature needs Rust 1.92 or later, the version the `ort` crate
+requires; without it guardrail-rs builds with 1.88.
+
 ```bash
 cargo build --release -p guardrail-cli --features onnx
 ```

@@ -104,7 +104,7 @@ Docker and Kubernetes setups are in
   for model responses, turn on `redact_responses`.
 - **Your own rules.** Block keywords, cap token counts, or require a system
   prompt.
-- **Optional ML models** (`--features onnx`, experimental). A DeBERTa
+- **Optional ML models** (`--features onnx`, experimental, Rust 1.92+). A DeBERTa
   prompt-injection model and a RoBERTa toxicity model, run locally with
   ONNX Runtime on the CPU. Much better at injection than the patterns, and
   much slower (see below). The toxicity model flagged 77% of toxic

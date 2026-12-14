@@ -96,7 +96,8 @@ Real ONNX models are optional and slow; the smoke tests are `#[ignore]`d:
   keep it passing and extend it for new request paths.
 - Docs claim only what is measured or tested. Numbers in docs say where
   they came from (`docs/benchmarks.md`).
-- MSRV is Rust 1.88 (`rust-version` in `Cargo.toml`); CI checks it.
+- MSRV is Rust 1.88 (`rust-version` in `Cargo.toml`); the `onnx` feature
+  needs 1.92, because `ort` does. CI checks both.
 - Commit subjects follow Conventional Commits (`feat:`, `fix:`, `docs:` …).
 
 ## Known gotchas

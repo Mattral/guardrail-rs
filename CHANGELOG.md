@@ -116,6 +116,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- The `onnx` feature needs Rust 1.92 or later, because `ort` 2.0.0-rc.15
+  does (since 0.5.0); the README, `docs/onnx-models.md` and the
+  configuration reference say so, and CI checks it. Without the feature
+  the minimum stays 1.88.
 - Removed `.github/NEXT_PUSH_ISSUE.md`, an old working note, and the
   references to an internal spec in code comments and older CHANGELOG
   entries.

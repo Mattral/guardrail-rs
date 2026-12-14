@@ -14,7 +14,9 @@ resolver = "2"
 version     = "0.7.0"
 edition     = "2021"
 # Keep in sync with the "MSRV (1.88)" job in .github/workflows/ci.yml and
-# the MSRV badge in README.md — all three should always agree.
+# the MSRV badge in README.md — all three should always agree. The onnx
+# feature needs what `ort` declares (1.92 for 2.0.0-rc.15); that is the
+# "MSRV with onnx" job.
 rust-version = "1.88"
 authors     = ["Mattral <mattralminn@gmail.com>"]
 license     = "Apache-2.0 OR MIT"
