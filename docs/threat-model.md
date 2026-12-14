@@ -264,25 +264,38 @@ limits.
 #### Long input to the ONNX stages
 
 The most expensive request a client can send is one just under the
-`max_windows` limit. Each ONNX stage scores one request per session, and
-with the defaults a few such requests occupy every session. Measured on an
-8-core machine with `max_windows = 16` and the automatic pool, 4 sessions
-per stage, at `intra_threads = 2` (the default) and, in brackets, 1 (the
-default before 0.4.0) ([benchmarks](benchmarks.md#long-input)):
+`max_windows` limit. Each window is one inference on one session. Measured
+on an 8-core machine with `max_windows = 16` and the automatic pool, 4
+sessions per stage, at `intra_threads = 2` (the default) and, in brackets,
+1 (the default before 0.4.0) ([benchmarks](benchmarks.md#long-input)):
 
 - 16 windows is 6,272 tokens, about 38 KB of plain English. One such
-  request holds an `onnx_injection` session for 11.7 s (21 s), then a
-  `toxicity` session for 7.6 s (15 s).
-- 4 of them sent together hold all 4 `onnx_injection` sessions for about
-  27 s (31 s). Every other request waits behind them. A client that keeps 4 such
-  requests in flight (about 150 KB every 30 s) stalls the ONNX stages for
-  everyone. On a smaller machine the pool is smaller, and fewer requests
-  are needed.
+  request takes 11.7 s (21 s) of an `onnx_injection` session, then 7.6 s
+  (15 s) of a `toxicity` session.
+- The stages score long input one window at a time. After each window the
+  request gives its session up and queues again, behind the requests that
+  arrived meanwhile, so a short request waits for windows already being
+  scored, not for whole long inputs. With 4 such requests kept in flight
+  (each sent again as soon as it was answered), all 4 `onnx_injection`
+  sessions stayed busy and each long request took 27–29 s. A 1 KB
+  request sent alongside them took 0.8–1.0 s at the median and 1.8–1.9 s
+  at p99, and about 2 s with 4 sent at a time; with the stage otherwise
+  idle it takes 0.18 s
+  ([benchmarks](benchmarks.md#short-requests-alongside-long-input)).
+- Until this release a request kept its session for all of its windows.
+  The same 1 KB requests then took 2.5 s at the median and 36 s at p99,
+  and 25 s with 4 sent at a time: a client that kept 4 long requests in
+  flight stalled the stage for everyone.
+- Long input still takes capacity. The pool scores the same number of
+  windows per second, now shared between everyone, so every request is
+  slower while long ones are running. On a smaller machine the pool is
+  smaller, and fewer requests are needed for the same effect.
 - `pipeline.stage_timeout_ms` is `0` (no limit) by default, so the waiting
   requests wait as long as it takes.
 
-A stage timeout doesn't free a session: inference that has started runs to
-the end in the background. What it bounds is how long other requests wait.
+A stage timeout stops a request between windows: the window being scored
+runs to its end in the background, and no further windows of that request
+are scored. What it bounds is how long requests wait.
 They time out and are handled by the stage's `on_error`, and with the
 default `"allow"` that means **forwarded without the check**. With a
 timeout, set `on_error = "block"` on the ONNX stages, so that they answer
@@ -313,10 +326,10 @@ default `"allow"`, **the stage is skipped for that request**, so under load
 the ML checks can be bypassed; `guardrail_stage_queue_full_total{outcome="skipped"}`
 and the audit field `skipped_queue_full_stages` show when that happens.
 With `on_error = "block"` the request gets `503 overloaded` with
-`Retry-After` instead. The queue counts requests, not windows: 4 queued
-16-window requests still hold every other request back for tens of
-seconds. A limit weighted by window count is on the
-[roadmap](roadmap.md).
+`Retry-After` instead. The queue counts requests, not windows. A long
+input waiting for its next window counts as waiting too, so a stage holds
+at most one request per session plus `max_queued_requests`, whatever their
+length.
 
 Input over the limit is resolved by `on_oversize` without running the
 model, and without taking a session. It is tokenized first, and never
@@ -426,9 +439,9 @@ For a deployment that accepts traffic it doesn't trust:
 
 The timeout applies to each stage, and it has to cover the longest input
 you accept at your load, or that input is rejected too. A 16-window
-request took 27 s in `onnx_injection` with all 4 sessions busy on long
-input, on that machine (31 s with 1 thread); measure yours with the `onnx_concurrency` benchmark
-(`GUARDRAIL_BENCH_WINDOWS`):
+request took 27–29 s in `onnx_injection` with all 4 sessions busy on
+long input, on that machine; measure yours with the `onnx_concurrency`
+benchmark (`GUARDRAIL_BENCH_WINDOWS`, `GUARDRAIL_BENCH_BACKGROUND`):
 
 ```toml
 [pipeline]

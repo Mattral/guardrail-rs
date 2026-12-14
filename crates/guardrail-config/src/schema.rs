@@ -654,8 +654,10 @@ pub struct OnnxStageConfig {
     /// What to do with input longer than `max_windows`. Default: `"block"`.
     #[serde(default)]
     pub on_oversize: OnOversize,
-    /// Most requests waiting for a free session at once. A request that
-    /// finds the queue full is handled by `on_error`: with `"allow"` the
+    /// Most requests waiting for a free session at once: requests in the
+    /// stage beyond one per session. Input longer than one window gives its
+    /// session up between windows and counts while it waits for the next
+    /// one. A request that finds the queue full is handled by `on_error`: with `"allow"` the
     /// stage is skipped for it, with `"block"` it is answered `503`
     /// `overloaded` with `Retry-After: 1`. Default: `4`; `0` means no limit.
     #[serde(default = "default_max_queued_requests")]
@@ -712,8 +714,10 @@ pub struct ToxicityStageConfig {
     /// What to do with input longer than `max_windows`. Default: `"block"`.
     #[serde(default)]
     pub on_oversize: OnOversize,
-    /// Most requests waiting for a free session at once. A request that
-    /// finds the queue full is handled by `on_error`: with `"allow"` the
+    /// Most requests waiting for a free session at once: requests in the
+    /// stage beyond one per session. Input longer than one window gives its
+    /// session up between windows and counts while it waits for the next
+    /// one. A request that finds the queue full is handled by `on_error`: with `"allow"` the
     /// stage is skipped for it, with `"block"` it is answered `503`
     /// `overloaded` with `Retry-After: 1`. Default: `4`; `0` means no limit.
     #[serde(default = "default_max_queued_requests")]

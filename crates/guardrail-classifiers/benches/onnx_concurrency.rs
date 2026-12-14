@@ -24,6 +24,11 @@
 //! - `GUARDRAIL_BENCH_PROGRESS_SECS`: after each row, also print the
 //!   throughput of every interval of this many seconds, to see whether it
 //!   holds up over a long run.
+//! - `GUARDRAIL_BENCH_BACKGROUND`: this many more tasks each keep one long
+//!   request in flight for the whole row, `GUARDRAIL_BENCH_BACKGROUND_WINDOWS`
+//!   windows long (default 16). The table still measures the bench prompt,
+//!   so it shows what a long input costs the requests sent alongside it;
+//!   a line after the row gives the long requests' own latency.
 //!
 //! Before measuring, each pool is checked to score the bench request (so a
 //! stage that ignores its role can't report a fast no-op), and its window
@@ -269,6 +274,8 @@ fn main() {
     let requests = env_usize("GUARDRAIL_BENCH_REQUESTS").unwrap_or(64);
     let progress = env_usize("GUARDRAIL_BENCH_PROGRESS_SECS").filter(|&s| s > 0);
     let target_windows = env_usize("GUARDRAIL_BENCH_WINDOWS");
+    let background = env_usize("GUARDRAIL_BENCH_BACKGROUND").unwrap_or(0);
+    let background_windows = env_usize("GUARDRAIL_BENCH_BACKGROUND_WINDOWS").unwrap_or(16);
 
     let window_tokenizer = window_tokenizer(&tokenizer);
     let prompt = match target_windows {
@@ -279,7 +286,16 @@ fn main() {
         }
     };
     let windows = count_windows(&window_tokenizer, &prompt);
-    let max_windows = MAX_WINDOWS.max(target_windows.unwrap_or(0));
+    let long_req = (background > 0).then(|| {
+        request(&prompt_with_windows(
+            &window_tokenizer,
+            background_windows.max(1),
+        ))
+    });
+    let long_windows = long_req.as_ref().map_or(0, |_| background_windows);
+    let max_windows = MAX_WINDOWS
+        .max(target_windows.unwrap_or(0))
+        .max(long_windows);
     assert!(
         windows <= max_windows,
         "the prompt is {windows} windows, over the stage's limit of {max_windows}; \
@@ -300,6 +316,12 @@ fn main() {
         if real { "real" } else { "test fixture" },
         prompt.len(),
     );
+    if background > 0 {
+        println!(
+            "alongside {background} long requests of {background_windows} windows, \
+             each sent again as soon as it is answered"
+        );
+    }
     println!(
         "| sessions | intra_threads | concurrency | req/s | p50 (ms) | p99 (ms) \
          | RSS after load (MiB) | peak RSS (MiB) |"
@@ -359,6 +381,28 @@ fn main() {
             });
 
             for &workers in &concurrency {
+                let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let long_tasks: Vec<_> = long_req
+                    .iter()
+                    .cycle()
+                    .take(background)
+                    .map(|long| {
+                        let (stage, long, stop) = (stage.clone(), long.clone(), stop.clone());
+                        runtime.spawn(async move {
+                            let mut lat = Vec::new();
+                            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                                let t = Instant::now();
+                                stage.evaluate(&long).await.unwrap();
+                                lat.push(t.elapsed());
+                            }
+                            lat
+                        })
+                    })
+                    .collect();
+                if background > 0 {
+                    // Let the long requests take the sessions first.
+                    std::thread::sleep(Duration::from_millis(200));
+                }
                 let (elapsed, mut latencies, mut finished) = runtime.block_on(async {
                     let next = Arc::new(std::sync::atomic::AtomicUsize::new(0));
                     let start = Instant::now();
@@ -401,6 +445,27 @@ fn main() {
                 );
                 if let Some(secs) = progress {
                     print_progress(&finished, Duration::from_secs(secs as u64));
+                }
+                if background > 0 {
+                    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                    let mut long_lat: Vec<Duration> = runtime.block_on(async {
+                        let mut all = Vec::new();
+                        for t in long_tasks {
+                            all.extend(t.await.unwrap());
+                        }
+                        all
+                    });
+                    long_lat.sort();
+                    if long_lat.is_empty() {
+                        println!("#   long requests: none finished during the row");
+                    } else {
+                        println!(
+                            "#   long requests: {} finished, p50 {:.1} s, max {:.1} s",
+                            long_lat.len(),
+                            percentile(&long_lat, 0.50).as_secs_f64(),
+                            long_lat.last().unwrap().as_secs_f64(),
+                        );
+                    }
                 }
             }
             drop(stage);

@@ -419,7 +419,39 @@ More inference threads shorten one long request, but not in proportion
 
 With the automatic pool at `intra_threads = 2` (4 × 2 here) and 4 such
 requests at once, a 16-window request took 26.8 s in `onnx_injection`
-(26.8–27.6) and 14.0 s in `toxicity` (13.7–14.2).
+(26.8–27.6) and 14.0 s in `toxicity` (13.7–14.2), when each request kept
+its session for all of its windows.
+
+#### Short requests alongside long input
+
+What long input costs everyone else: 1 KB requests measured while 4 tasks
+each keep one 16-window request in flight, sending it again as soon as it
+is answered (`GUARDRAIL_BENCH_BACKGROUND=4`). `onnx_injection`, automatic
+pool of 4 sessions, `intra_threads = 2`. One run before (24 requests per
+row) and two after (24 and 48 requests per row). *Before* is when a request kept its session for all of its windows;
+*after* is scoring one window at a time, giving the session up in between.
+
+| 1 KB requests at once | stage idle: p50 / p99 | before: p50 / p99 | after: p50 / p99 |
+|---:|---:|---:|---:|
+| 1 | 0.18 / 0.18 s | 2.5 / 35.8 s | 0.83–0.98 / 1.8–1.9 s |
+| 4 | 0.29 / 0.35 s | 25.3 / 26.6 s | 1.8–1.9 / 2.0 s |
+
+The 16-window requests themselves took 26.8 s at the median before (44
+finished during the first row) and 27–29 s after (4 to 8 finished per
+row). The idle
+column is the run after the change; before, it was 0.19 / 0.21 s and
+0.33 / 0.37 s.
+
+- Machine: 8 physical cores / 16 threads, 23 GiB of memory. Rust 1.99.1,
+  `ort` 2.0.0-rc.15, ONNX Runtime 1.31, 2026-12-14.
+
+```bash
+GUARDRAIL_BENCH_MODEL_DIR=$PWD/models/prompt-injection \
+  GUARDRAIL_BENCH_SESSIONS=0 GUARDRAIL_BENCH_INTRA_THREADS=2 \
+  GUARDRAIL_BENCH_CONCURRENCY=1,4 GUARDRAIL_BENCH_REQUESTS=24 \
+  GUARDRAIL_BENCH_BACKGROUND=4 \
+  cargo bench -p guardrail-classifiers --features onnx --bench onnx_concurrency
+```
 
 What this means for denial of service is in the
 [threat model](threat-model.md#denial-of-service-resource-exhaustion).

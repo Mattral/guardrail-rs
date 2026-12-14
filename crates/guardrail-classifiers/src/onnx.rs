@@ -191,13 +191,13 @@ fn environment() -> Result<&'static ort::environment::Environment, GuardrailErro
 pub(crate) struct SessionPool {
     idle: Mutex<Vec<ort::session::Session>>,
     returned: Condvar,
-    /// One permit per session. Taken (asynchronously) before a request
+    /// One permit per session. Taken (asynchronously) before each window
     /// moves to a blocking thread, so requests queue here rather than on
-    /// blocked threads.
+    /// blocked threads. Tokio's semaphore is first in, first out.
     permits: Arc<tokio::sync::Semaphore>,
     size: usize,
-    /// Requests waiting in [`SessionPool::reserve`] right now.
-    queued: AtomicUsize,
+    /// Requests let in by [`SessionPool::admit`] and not finished yet.
+    admitted: AtomicUsize,
 }
 
 impl SessionPool {
@@ -221,36 +221,38 @@ impl SessionPool {
             returned: Condvar::new(),
             permits: Arc::new(tokio::sync::Semaphore::new(options.sessions)),
             size: options.sessions,
-            queued: AtomicUsize::new(0),
+            admitted: AtomicUsize::new(0),
         }))
     }
 
-    /// Take a free slot, or wait for one if fewer than `max_queued`
-    /// requests are already waiting (`0`: no limit). Hold the permit while
-    /// using a session from [`SessionPool::checkout`].
-    async fn reserve(
-        &self,
-        max_queued: usize,
-    ) -> Result<tokio::sync::OwnedSemaphorePermit, StageOverloaded> {
-        if let Ok(permit) = self.permits.clone().try_acquire_owned() {
-            return Ok(permit);
-        }
-        // Counted until this future finishes or is dropped (a stage
-        // timeout drops it).
-        let waiting = Waiting::join(&self.queued);
-        if max_queued != 0 && waiting.position > max_queued {
+    /// Let a request in, unless one per session plus `max_queued` are
+    /// already in (`0`: no limit). Requests in beyond the sessions are the
+    /// ones waiting, so for one-window requests this is a limit on the
+    /// queue. The request counts until the returned guard is dropped,
+    /// whether it is scoring a window or waiting for the next slot.
+    fn admit(&self, max_queued: usize) -> Result<Admitted<'_>, StageOverloaded> {
+        let before = self.admitted.fetch_add(1, Ordering::SeqCst);
+        let admitted = Admitted {
+            count: &self.admitted,
+        };
+        if max_queued != 0 && before >= self.size + max_queued {
             return Err(StageOverloaded { limit: max_queued });
         }
-        Ok(self
-            .permits
+        Ok(admitted)
+    }
+
+    /// Wait for a free slot, behind every request already waiting. Hold
+    /// the permit while using a session from [`SessionPool::checkout`].
+    async fn slot(&self) -> tokio::sync::OwnedSemaphorePermit {
+        self.permits
             .clone()
             .acquire_owned()
             .await
-            .expect("the pool's semaphore is never closed"))
+            .expect("the pool's semaphore is never closed")
     }
 
     /// Take an idle session, blocking until one is returned. With a permit
-    /// from [`SessionPool::reserve`] in hand, one is always idle.
+    /// from [`SessionPool::slot`] in hand, one is always idle.
     fn checkout(&self) -> PooledSession<'_> {
         // A panic while holding the lock can't leave the Vec inconsistent,
         // so recover from poisoning instead of failing every later request.
@@ -267,23 +269,15 @@ impl SessionPool {
     }
 }
 
-/// One request counted in [`SessionPool::queued`] until dropped.
-struct Waiting<'a> {
-    queued: &'a AtomicUsize,
-    /// Requests waiting, this one included, when it joined.
-    position: usize,
+/// One request counted in [`SessionPool::admitted`] until dropped.
+#[derive(Debug)]
+struct Admitted<'a> {
+    count: &'a AtomicUsize,
 }
 
-impl<'a> Waiting<'a> {
-    fn join(queued: &'a AtomicUsize) -> Self {
-        let position = queued.fetch_add(1, Ordering::SeqCst) + 1;
-        Self { queued, position }
-    }
-}
-
-impl Drop for Waiting<'_> {
+impl Drop for Admitted<'_> {
     fn drop(&mut self) {
-        self.queued.fetch_sub(1, Ordering::SeqCst);
+        self.count.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -343,18 +337,34 @@ async fn score_in_pool(
         .await
         .map_err(internal)??;
 
-    let permit = pool
-        .reserve(max_queued)
-        .await
+    // Counted until this future finishes or is dropped (a stage timeout
+    // drops it).
+    let _admitted = pool
+        .admit(max_queued)
         .map_err(|full| full.into_error(stage))?;
-    let pool = pool.clone();
-    tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        let mut session = pool.checkout();
-        max_window_score(session.get(), &encoding, score)
-    })
-    .await
-    .map_err(internal)?
+    let encoding = Arc::new(encoding);
+    let windows = 1 + encoding.get_overflowing().len();
+    let mut best = f32::NEG_INFINITY;
+    // One window per slot: between windows a long input goes to the back
+    // of the queue, so requests that arrived meanwhile wait for one window,
+    // not for all of it. A dropped future scores no further windows.
+    for index in 0..windows {
+        let permit = pool.slot().await;
+        let (pool, encoding) = (pool.clone(), encoding.clone());
+        let window_score = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let mut session = pool.checkout();
+            let window = match index {
+                0 => &*encoding,
+                _ => &encoding.get_overflowing()[index - 1],
+            };
+            score(&run_encoding(session.get(), window)?)
+        })
+        .await
+        .map_err(internal)??;
+        best = best.max(window_score);
+    }
+    Ok(best)
 }
 
 /// Tokenize `text` into windows of at most [`MAX_WINDOW_TOKENS`] (the first
@@ -401,7 +411,8 @@ pub(crate) fn windows(
 /// score `score` gives any of them.
 ///
 /// Scoring every window and keeping the maximum means padding a message
-/// with filler can't push the harmful part out of view.
+/// with filler can't push the harmful part out of view. The stages do the
+/// same in [`score_in_pool`], one window per slot.
 pub(crate) fn max_window_score(
     session: &mut ort::session::Session,
     first: &tokenizers::Encoding,
@@ -979,47 +990,94 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn test_permits_bound_concurrent_inference() {
         let pool = fixture_pool(2);
-        let p1 = pool.reserve(0).await.unwrap();
-        let _p2 = pool.reserve(0).await.unwrap();
-        // Both permits are taken: a third reservation has to wait.
-        let pending = tokio::time::timeout(std::time::Duration::from_millis(50), pool.reserve(0));
+        let p1 = pool.slot().await;
+        let _p2 = pool.slot().await;
+        // Both permits are taken: a third has to wait.
+        let pending = tokio::time::timeout(std::time::Duration::from_millis(50), pool.slot());
         assert!(pending.await.is_err());
         drop(p1);
-        let _p3 = pool.reserve(0).await.unwrap();
+        let _p3 = pool.slot().await;
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn test_reserve_refuses_once_the_queue_is_full() {
+    #[test]
+    fn test_admit_refuses_once_the_queue_is_full() {
         let pool = fixture_pool(1);
-        let held = pool.reserve(2).await.unwrap();
-        // Two may wait; the third is refused at once.
-        let w1 = tokio::spawn({
-            let pool = pool.clone();
-            async move { pool.reserve(2).await.map(drop) }
-        });
-        let w2 = tokio::spawn({
-            let pool = pool.clone();
-            async move { pool.reserve(2).await.map(drop) }
-        });
-        while pool.queued.load(Ordering::SeqCst) < 2 {
-            tokio::task::yield_now().await;
-        }
+        // One session and two waiting; the fourth is refused.
+        let first = pool.admit(2).unwrap();
+        let second = pool.admit(2).unwrap();
+        let third = pool.admit(2).unwrap();
+        assert_eq!(pool.admit(2).unwrap_err(), StageOverloaded { limit: 2 });
         assert_eq!(
-            pool.reserve(2).await.unwrap_err(),
-            StageOverloaded { limit: 2 }
+            pool.admitted.load(Ordering::SeqCst),
+            3,
+            "a refused request is no longer counted"
         );
-        // With no limit, it would wait.
-        let unlimited = tokio::time::timeout(Duration::from_millis(50), pool.reserve(0));
-        assert!(unlimited.await.is_err());
-        assert_eq!(
-            pool.queued.load(Ordering::SeqCst),
-            2,
-            "a dropped wait is no longer counted"
+        // With no limit, it is let in.
+        drop(pool.admit(0).unwrap());
+        // Once one finishes, there is room again.
+        drop(first);
+        let fourth = pool.admit(2).unwrap();
+        drop((second, third, fourth));
+        assert_eq!(pool.admitted.load(Ordering::SeqCst), 0);
+    }
+
+    /// A long input gives the session up between windows: a short request
+    /// that arrives while it waits is scored after its first window, not
+    /// after all of them.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn test_long_input_gives_way_between_windows() {
+        let stage = Arc::new(
+            OnnxInjectionClassifier::load_with_options(
+                fixture("keyword_2class.onnx"),
+                fixture("tokenizer.json"),
+                0.85,
+                one_session(),
+            )
+            .unwrap()
+            .with_max_windows(1_000)
+            .with_max_queued(0),
+        );
+        let pool = stage.pool.clone();
+        let wait_for = |admitted: usize| {
+            let pool = pool.clone();
+            async move {
+                while pool.admitted.load(Ordering::SeqCst) < admitted {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                // Past `admit`, the request is next queued for a slot.
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+
+        let held = pool.slot().await;
+        let long = tokio::spawn({
+            let stage = stage.clone();
+            async move { stage.evaluate(&user_request(oversize_text())).await }
+        });
+        wait_for(1).await;
+        let short = tokio::spawn({
+            let stage = stage.clone();
+            async move { stage.evaluate(&user_request("hello there".into())).await }
+        });
+        wait_for(2).await;
+
+        // Queue: long, short. The long input scores one window, then
+        // queues again behind the short request and behind this test.
+        drop(held);
+        let held = pool.slot().await;
+        // The short request has had its window; the long input can't go on
+        // while this test holds the only session.
+        tokio::time::timeout(Duration::from_secs(5), short)
+            .await
+            .expect("the short request was not scored")
+            .unwrap()
+            .unwrap();
+        assert!(
+            !long.is_finished(),
+            "the long input scored every window before the short request"
         );
         drop(held);
-        w1.await.unwrap().unwrap();
-        w2.await.unwrap().unwrap();
-        assert_eq!(pool.queued.load(Ordering::SeqCst), 0);
+        long.await.unwrap().unwrap();
     }
 
     /// A full queue reaches the pipeline as `StageOverloaded`, named after
@@ -1034,8 +1092,9 @@ mod tests {
         )
         .unwrap()
         .with_max_queued(1);
-        let _busy = stage.pool.reserve(0).await.unwrap();
-        let _waiting = Waiting::join(&stage.pool.queued);
+        // One request on the session and one waiting.
+        let _busy = stage.pool.admit(0).unwrap();
+        let _waiting = stage.pool.admit(0).unwrap();
         let err = tokio::time::timeout(
             Duration::from_secs(5),
             stage.evaluate(&user_request("hello there".into())),
@@ -1102,13 +1161,13 @@ mod tests {
         .with_max_windows(1);
         let req = user_request(oversize_text());
 
-        let _busy = injection.pool.reserve(0).await.unwrap();
+        let _busy = injection.pool.slot().await;
         let result = tokio::time::timeout(Duration::from_secs(5), injection.evaluate(&req))
             .await
             .expect("onnx_injection: oversize input waited for a session");
         assert!(result.unwrap_err().input_too_long().is_some());
 
-        let _busy = toxicity.pool.reserve(0).await.unwrap();
+        let _busy = toxicity.pool.slot().await;
         let result = tokio::time::timeout(Duration::from_secs(5), toxicity.evaluate(&req))
             .await
             .expect("toxicity: oversize input waited for a session");
