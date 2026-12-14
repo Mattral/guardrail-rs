@@ -35,7 +35,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `guardrail_core::policy::{PolicyCondition, PolicyAction}` are
   `#[non_exhaustive]`, and `PolicyCondition` has an `All` variant and a
   `matches` method.
-
 - **Injection rules also match normalized text.** Text with non-ASCII
   characters is matched as sent and again after full-width and other
   compatibility forms become plain letters, accents and invisible
@@ -108,8 +107,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text is unaffected ([benchmarks](docs/benchmarks.md#injection-rules-on-non-english-text)).
 - A reload keeps an ONNX stage's loaded model when its paths and `[onnx]`
   pool settings are unchanged, instead of loading every model again. On 2
-  CPUs with both stages, a reload that changed a threshold went from
-  3.2 GB at the peak (1.63 GB before) to about 3 MiB more.
+  CPUs with both stages, a reload that changed a threshold now adds about
+  3 MiB at the peak; before, it added 1.63 GB (3.2 GB in all).
 - `OnnxInjectionClassifier` and `ToxicityClassifier` are `Clone` (clones
   share the loaded sessions), with `with_threshold` and
   `shares_model_with`.
@@ -120,8 +119,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does (since 0.5.0); the README, `docs/onnx-models.md` and the
   configuration reference say so, and CI checks it. Without the feature
   the minimum stays 1.88.
-- Removed `.github/NEXT_PUSH_ISSUE.md`, an old working note, and the
-  references to an internal spec in code comments and older CHANGELOG
+- Removed `.github/NEXT_PUSH_ISSUE.md`, an old working note, and
+  outdated cross-references in code comments and older CHANGELOG
   entries.
 - Configuration: which settings a reload applies, memory when a reload
   loads a model again, running several instances, and the names reserved
