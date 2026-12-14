@@ -819,8 +819,8 @@ estimates:
 | French (accented letters) | 2.61 ms | 10.8 ms | removes accents, matches again |
 | Full-width letters | 2.16 ms | 11.7 ms | rewrites it, matches again |
 
-Short requests are not measurably affected: ASCII text skips
-normalization, and the cost scales with length.
+ASCII text skips normalization. Short non-ASCII requests were not
+measured separately; the work grows with the length of the text.
 
 ```bash
 cargo bench -p guardrail-classifiers --bench classifier_benchmarks -- regex_injection_scanner_1MiB

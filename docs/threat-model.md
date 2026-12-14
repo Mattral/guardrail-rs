@@ -400,8 +400,10 @@ text: on 1 MiB of text, the stage took 5 ms for Japanese, 4 ms for Korean
 and 6 ms for Russian (2 ms before), where normalization leaves the words as
 they are, and 11–12 ms for French and full-width text (2–3 ms before),
 which it rewrites and matches a second time. English text is matched once,
-as before (3.3 ms). A 10 MiB request is the worst case: about 0.1 s on one
-worker thread ([benchmarks](benchmarks.md#injection-rules-on-non-english-text)).
+as before (3.3 ms). At those rates, a request at the default 10 MiB body
+limit would take about 0.12 s of one worker thread in this stage
+(extrapolated, not measured at that size;
+[benchmarks](benchmarks.md#injection-rules-on-non-english-text)).
 
 Memory still grows with the requests in flight, whatever their text:
 about 0.45 GB for 8 of these, 0.9 GB for 16 and 1.5 GB for 32.

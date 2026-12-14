@@ -45,8 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   request that passed before can now be blocked. On the evaluation data it
   flagged no additional benign prompt, nor any of 163,978 synthetic
   business documents (Nemotron-PII) and Wikipedia comments checked
-  separately. `action =
-  "log_only"` shows what a rule set would block before you rely on it.
+  separately. `action = "log_only"` shows what a rule set would block
+  before you rely on it.
 
 ### Added
 
