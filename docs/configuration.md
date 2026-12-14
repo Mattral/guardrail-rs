@@ -186,7 +186,7 @@ credit_card = "<redacted-card>"
 ## `[stages.onnx_injection]` and `[stages.toxicity]`
 
 Both require building with `cargo build --features onnx` (or
-`cargo build -p guardrail-cli --features onnx`) and providing model files —
+`cargo build -p guardrail-cli --features onnx`, Rust 1.92 or later) and providing model files —
 see [`docs/onnx-models.md`](onnx-models.md).
 
 | Field | Type | Default | Description |
