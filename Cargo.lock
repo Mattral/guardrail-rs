@@ -1001,6 +1001,7 @@ dependencies = [
  "guardrail-config",
  "guardrail-core",
  "guardrail-proxy",
+ "regex",
  "reqwest 0.12.28",
  "serde_json",
  "tempfile",

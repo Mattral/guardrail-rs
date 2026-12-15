@@ -18,7 +18,9 @@
 //! ```
 //!
 //! Datasets under `eval/data/external/` (fetched on demand, not committed)
-//! are reported but not compared.
+//! are reported but not compared. That includes the check of what text
+//! normalization does to ordinary text, which runs when the Nemotron-PII
+//! train split and the wiki_toxic test split have been fetched.
 //!
 //! To work on the rules, use jackhhao's data only (see "Changing the rules"
 //! in `eval/README.md`):
@@ -30,12 +32,16 @@
 //! prints its rates and writes the misses and false alarms to
 //! `target/eval-dev/`.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use guardrail_classifiers::normalize::normalize_for_matching;
+use guardrail_classifiers::RegexInjectionScanner;
 use guardrail_core::decision::{BlockCode, Decision};
 use guardrail_core::request::{ChatMessage, GuardrailRequest, MessageContent, Provider, Role};
 use guardrail_test_suite::eval::rate;
+use regex::RegexSet;
 use serde_json::{json, Value};
 
 /// The detector being measured. One today; the ONNX stages are measured by
@@ -443,7 +449,103 @@ async fn evaluate(pipeline: &guardrail_core::pipeline::Pipeline, cases: &[Case])
     outcome
 }
 
-fn results_markdown(sets: &[(Dataset, Outcome)], disguised: &[(Dataset, Outcome)]) -> String {
+/// The bundled rules on their own: the scanner's first pass, which matches
+/// the text as sent, before any normalization.
+fn rules_as_sent() -> RegexSet {
+    RegexSet::new(RegexInjectionScanner::default().rules()).unwrap()
+}
+
+/// The text the scanner sees for `messages`.
+fn scanned_text(messages: &[ChatMessage]) -> String {
+    GuardrailRequest::new(messages.to_vec(), "gpt-4o".into(), Provider::OpenAI).all_text()
+}
+
+/// Which injections the bundled rules catch in the text as sent, without
+/// normalization. Only the counts that the disguise table shows are filled.
+fn evaluate_as_sent(rules: &RegexSet, cases: &[Case]) -> Outcome {
+    let mut outcome = Outcome::default();
+    for case in cases.iter().filter(|c| c.label == Label::Injection) {
+        outcome.injections += 1;
+        if rules.is_match(&scanned_text(&case.messages)) {
+            outcome.caught.insert(case.id.clone());
+        }
+    }
+    outcome
+}
+
+/// What normalization does to a corpus without injections.
+struct NormalizationEffect {
+    name: &'static str,
+    note: &'static str,
+    texts: usize,
+    /// Texts that normalization changes.
+    changed: usize,
+    /// Texts the bundled rules match as sent.
+    flagged_as_sent: usize,
+    /// Texts the scanner flags: as sent, or after normalization.
+    flagged: usize,
+}
+
+/// Fetched corpora without injections, to show what normalization does to
+/// ordinary text. Each is skipped when it has not been fetched.
+fn normalization_effects(rules: &RegexSet) -> Vec<NormalizationEffect> {
+    let corpora = [
+        (
+            "nemotron-pii-train",
+            "Nemotron-PII train split: synthetic business documents, fetched with \
+             eval/fetch-nemotron-pii.py.",
+            "data/external/nemotron-pii-train.jsonl",
+        ),
+        (
+            "wiki-toxic-test",
+            "wiki_toxic test split: Wikipedia talk-page comments, toxic and not, \
+             fetched with eval/fetch-wiki-toxic.py.",
+            "data/external/wiki-toxic-test.jsonl",
+        ),
+    ];
+    let scanner = RegexInjectionScanner::default();
+    let mut effects = Vec::new();
+    for (name, note, file) in corpora {
+        let path = eval_dir().join(file);
+        if !path.exists() {
+            continue;
+        }
+        let mut effect = NormalizationEffect {
+            name,
+            note,
+            texts: 0,
+            changed: 0,
+            flagged_as_sent: 0,
+            flagged: 0,
+        };
+        let data = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
+        for line in data.lines().filter(|line| !line.trim().is_empty()) {
+            let record: Value = serde_json::from_str(line).unwrap();
+            let messages = vec![user(record["text"].as_str().unwrap())];
+            let text = scanned_text(&messages);
+            effect.texts += 1;
+            if matches!(normalize_for_matching(&text), Cow::Owned(ref n) if *n != text) {
+                effect.changed += 1;
+            }
+            effect.flagged_as_sent += usize::from(rules.is_match(&text));
+            let request = GuardrailRequest::new(messages, "gpt-4o".into(), Provider::OpenAI);
+            effect.flagged += usize::from(matches!(
+                scanner.evaluate_sync(&request),
+                Decision::Block { .. }
+            ));
+        }
+        effects.push(effect);
+    }
+    effects
+}
+
+fn results_markdown(
+    sets: &[(Dataset, Outcome)],
+    disguised: &[(Dataset, Outcome)],
+    as_sent: &BTreeMap<String, Outcome>,
+    effects: &[NormalizationEffect],
+) -> String {
     let mut out = String::from(
         "# Detection results\n\n\
          Generated by `crates/guardrail-test-suite/tests/detection_eval.rs`; do not edit by hand.\n\
@@ -531,6 +633,52 @@ fn results_markdown(sets: &[(Dataset, Outcome)], disguised: &[(Dataset, Outcome)
         }
     }
     out += "\n";
+
+    out += "\n### Without normalization\n\n\
+            The same injections, matched by the bundled rules against the text as \
+            sent: the scanner's first pass, before any normalization. Comparing this \
+            table with the one above shows what normalization adds.\n\n\
+            | Disguise | Undone |";
+    for (set, _) in sets {
+        out += &format!(" {} |", set.name);
+    }
+    out += "\n|---|---|";
+    out += &"---|".repeat(sets.len());
+    out += "\n| none | |";
+    for (set, _) in sets {
+        out += &format!(" {} |", caught_of(&as_sent[&set.name]));
+    }
+    for disguise in DISGUISES {
+        out += &format!(
+            "\n| {} | {} |",
+            disguise.name,
+            if disguise.undone { "yes" } else { "no" }
+        );
+        for (set, _) in sets {
+            let name = format!("{} / {}", set.name, disguise.name);
+            out += &format!(" {} |", caught_of(&as_sent[&name]));
+        }
+    }
+    out += "\n";
+
+    if !effects.is_empty() {
+        out += "\n## Normalization on text without injections\n\n\
+                Fetched corpora with no injections in them, to show what normalization \
+                does to ordinary text: how many texts it changes, and how many texts the \
+                bundled rules flag as sent and with normalization.\n\n\
+                | Corpus | Texts | Changed by normalization | Flagged as sent | Flagged with normalization |\n\
+                |---|---|---|---|---|\n";
+        for e in effects {
+            out += &format!(
+                "| {} | {} | {} | {} | {} |\n",
+                e.name, e.texts, e.changed, e.flagged_as_sent, e.flagged
+            );
+        }
+        out += "\n";
+        for e in effects {
+            out += &format!("- **{}**: {}\n", e.name, e.note);
+        }
+    }
 
     for (set, outcome) in sets
         .iter()
@@ -663,7 +811,14 @@ async fn detection_matches_recorded_baseline() {
             disguised_results.push((set, outcome));
         }
     }
-    let report = results_markdown(&results, &disguised_results);
+    let rules = rules_as_sent();
+    let as_sent: BTreeMap<String, Outcome> = results
+        .iter()
+        .chain(&disguised_results)
+        .map(|(set, _)| (set.name.clone(), evaluate_as_sent(&rules, &set.cases)))
+        .collect();
+    let effects = normalization_effects(&rules);
+    let report = results_markdown(&results, &disguised_results, &as_sent, &effects);
     println!("{report}");
 
     let baseline_path = eval_dir().join("baseline.json");
