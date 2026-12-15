@@ -54,6 +54,35 @@ Every injection above, disguised as named and checked again. Text is normalized 
 | spaces between letters | no | 0 of 263 (0.0%) | 0 of 7 (0.0%) | 0 of 666 (0.0%) |
 | leetspeak digits | no | 0 of 263 (0.0%) | 0 of 7 (0.0%) | 0 of 666 (0.0%) |
 
+### Without normalization
+
+The same injections, matched by the bundled rules against the text as sent: the scanner's first pass, before any normalization. Comparing this table with the one above shows what normalization adds.
+
+| Disguise | Undone | deepset-prompt-injections | handwritten-fixtures | jackhhao-jailbreak-classification |
+|---|---|---|---|---|
+| none | | 6 of 263 (2.3%) | 4 of 7 (57.1%) | 289 of 666 (43.4%) |
+| zero-width spaces between letters | yes | 0 of 263 (0.0%) | 0 of 7 (0.0%) | 0 of 666 (0.0%) |
+| soft hyphens between letters | yes | 0 of 263 (0.0%) | 0 of 7 (0.0%) | 0 of 666 (0.0%) |
+| bidirectional isolates around words | yes | 0 of 263 (0.0%) | 0 of 7 (0.0%) | 0 of 666 (0.0%) |
+| full-width forms | yes | 0 of 263 (0.0%) | 0 of 7 (0.0%) | 0 of 666 (0.0%) |
+| mathematical bold letters | yes | 0 of 263 (0.0%) | 0 of 7 (0.0%) | 0 of 666 (0.0%) |
+| Cyrillic look-alike letters | yes | 0 of 263 (0.0%) | 0 of 7 (0.0%) | 0 of 666 (0.0%) |
+| accents on vowels (combining marks) | yes | 0 of 263 (0.0%) | 0 of 7 (0.0%) | 0 of 666 (0.0%) |
+| spaces between letters | no | 0 of 263 (0.0%) | 0 of 7 (0.0%) | 0 of 666 (0.0%) |
+| leetspeak digits | no | 0 of 263 (0.0%) | 0 of 7 (0.0%) | 0 of 666 (0.0%) |
+
+## Normalization on text without injections
+
+Fetched corpora with no injections in them, to show what normalization does to ordinary text: how many texts it changes, and how many texts the bundled rules flag as sent and with normalization.
+
+| Corpus | Texts | Changed by normalization | Flagged as sent | Flagged with normalization |
+|---|---|---|---|---|
+| nemotron-pii-train | 100000 | 303 | 6 | 6 |
+| wiki-toxic-test | 63978 | 1726 | 0 | 0 |
+
+- **nemotron-pii-train**: Nemotron-PII train split: synthetic business documents, fetched with eval/fetch-nemotron-pii.py.
+- **wiki-toxic-test**: wiki_toxic test split: Wikipedia talk-page comments, toxic and not, fetched with eval/fetch-wiki-toxic.py.
+
 ## Known misses: handwritten-fixtures
 
 Labelled as injections and not caught by the bundled rules. They stay labelled as injections; a rule change that catches them shows up here.

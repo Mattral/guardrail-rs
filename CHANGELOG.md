@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `eval/RESULTS.md` shows the disguised injections without normalization
+  too (the bundled rules matched against the text as sent), next to the
+  results with it.
+- When the Nemotron-PII train split and the wiki_toxic test split have been
+  fetched, the detection evaluation records how many of their texts
+  normalization changes and how many the rules flag with and without it.
+  Today: 303 of 100,000 Nemotron-PII documents changed and 1,726 of 63,978
+  Wikipedia comments; the rules flag 6 and 0 of them either way.
+
 ## [1.0.0] - 2026-12-14
 
 The first stable release. Within 1.x, a `guardrail.toml` that works with

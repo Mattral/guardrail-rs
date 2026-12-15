@@ -109,6 +109,19 @@ disguises are applied mechanically to the whole text, so they show whether
 normalization undoes them, not how attackers write. The results for the
 committed datasets are part of `baseline.json`.
 
+`RESULTS.md` also shows the same disguised injections matched against the
+text as sent, without normalization, which is the scanner's first pass.
+The two tables side by side show what normalization adds. That table is
+reported, not compared with the baseline.
+
+Normalization also has to leave ordinary text alone. When the Nemotron-PII
+train split and the wiki_toxic test split have been fetched,
+`detection_eval` counts, for each, how many texts normalization changes
+and how many texts the rules flag as sent and with normalization
+(`RESULTS.md`, "Normalization on text without injections"). Neither corpus
+contains injections, so a text flagged only with normalization would be a
+false alarm that normalization caused.
+
 ## Languages
 
 deepset mixes English and German, so its results are also split by
