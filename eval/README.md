@@ -60,8 +60,11 @@ Read the numbers with these in mind:
 - **Intervals.** Every rate comes with a 95% Wilson score interval. With
   263 injections and 399 benign prompts the intervals are wide: 3 false
   alarms in 399 is consistent with anything from 0.3% to 2.2%.
-- **One operating point.** The ML model is measured at its default
-  threshold (0.85) only; no threshold sweep has been run.
+- **The threshold changes little.** The ML model's headline numbers are
+  at its default threshold (0.85). Its scores sit mostly near 0 or 1: from
+  0.99 down to 0.1 it catches 91 to 112 of deepset's 263 injections and
+  flags 1 to 4 of its 399 benign prompts (threshold sweep in
+  [docs/benchmarks.md](../docs/benchmarks.md#detection)).
 - **Static, non-adaptive attacks.** These are fixed prompts. An attacker
   who probes the rules or the model and rewrites around them will do better
   than these numbers suggest.
