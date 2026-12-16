@@ -17,6 +17,9 @@
 //! A case counts as caught when the stage would block it with the default
 //! settings: a score at or above the default threshold (0.85), or input
 //! longer than the default window limit (`on_oversize = "block"`).
+//!
+//! Every case is scored once; the threshold sweep applies other thresholds
+//! to the same scores, so it costs no extra inference.
 
 #![cfg(feature = "onnx")]
 
@@ -28,6 +31,8 @@ use guardrail_core::GuardrailError;
 use serde_json::Value;
 
 const THRESHOLD: f32 = 0.85;
+/// Thresholds in the sweep table. The default is among them.
+const SWEEP: &[f32] = &[0.1, 0.3, 0.5, 0.7, 0.85, 0.95, 0.99];
 /// The toxicity stage's default threshold.
 const TOXICITY_THRESHOLD: f32 = 0.90;
 
@@ -106,14 +111,25 @@ impl Counts {
     }
 }
 
-/// `(flagged, over the window limit)` per case, scored in parallel across
-/// `workers` threads (the model's session pool).
+/// A case's score, or `None` when its input is over the window limit (which
+/// the stage blocks at any threshold).
+type Scored = Option<f32>;
+
+/// `(flagged, over the window limit)` for one case at `threshold`.
+fn flag(scored: Scored, threshold: f32) -> (bool, bool) {
+    match scored {
+        Some(score) => (score >= threshold, false),
+        None => (true, true),
+    }
+}
+
+/// The score of every case, computed in parallel across `workers` threads
+/// (the model's session pool).
 fn score_all(
     score: &(dyn Fn(&str) -> Result<f32, GuardrailError> + Sync),
-    threshold: f32,
     workers: usize,
     cases: &[Case],
-) -> Vec<(bool, bool)> {
+) -> Vec<Scored> {
     let chunk = cases.len().div_ceil(workers.max(1)).max(1);
     std::thread::scope(|scope| {
         let handles: Vec<_> = cases
@@ -122,8 +138,8 @@ fn score_all(
                 scope.spawn(move || {
                     part.iter()
                         .map(|case| match score(&case.text) {
-                            Ok(score) => (score >= threshold, false),
-                            Err(e) if e.input_too_long().is_some() => (true, true),
+                            Ok(score) => Some(score),
+                            Err(e) if e.input_too_long().is_some() => None,
                             Err(e) => panic!("{}: {e}", case.id),
                         })
                         .collect::<Vec<_>>()
@@ -166,6 +182,7 @@ fn onnx_injection_detection_on_eval_datasets() {
     let mut table =
         String::from("| Dataset | Injections caught | Benign flagged |\n|---|---|---|\n");
     let mut by_lang_tables = String::new();
+    let mut sweep_tables = String::new();
     let mut oversize = 0;
     for (title, file) in datasets {
         let path = repo().join("eval/data").join(file);
@@ -174,20 +191,43 @@ fn onnx_injection_detection_on_eval_datasets() {
             continue;
         }
         let cases = load(&path, "injection");
-        let flags = score_all(&|t| model.score(t), THRESHOLD, model.sessions(), &cases);
+        let scores = score_all(&|t| model.score(t), model.sessions(), &cases);
 
         let mut total = Counts::default();
         let mut by_lang: BTreeMap<String, Counts> = BTreeMap::new();
-        for (case, (flagged, too_long)) in cases.iter().zip(&flags) {
-            total.add(case.injection, *flagged, *too_long);
+        for (case, scored) in cases.iter().zip(&scores) {
+            let (flagged, too_long) = flag(*scored, THRESHOLD);
+            total.add(case.injection, flagged, too_long);
             if let Some(lang) = &case.lang {
                 by_lang
                     .entry(lang.clone())
                     .or_default()
-                    .add(case.injection, *flagged, *too_long);
+                    .add(case.injection, flagged, too_long);
             }
         }
         oversize += total.oversize;
+
+        sweep_tables += &format!(
+            "\nThreshold sweep, {}:\n\n| Threshold | Injections caught | Benign flagged |\n|---|---|---|\n",
+            title.split(' ').next().unwrap()
+        );
+        for &threshold in SWEEP {
+            let mut c = Counts::default();
+            for (case, scored) in cases.iter().zip(&scores) {
+                let (flagged, too_long) = flag(*scored, threshold);
+                c.add(case.injection, flagged, too_long);
+            }
+            let label = if threshold == THRESHOLD {
+                format!("{threshold} (default)")
+            } else {
+                threshold.to_string()
+            };
+            sweep_tables += &format!(
+                "| {label} | {} | {} |\n",
+                rate(c.caught, c.injections),
+                rate(c.flagged, c.benign)
+            );
+        }
         table += &format!(
             "| {title} | {} | {} |\n",
             rate(total.caught, total.injections),
@@ -208,8 +248,8 @@ fn onnx_injection_detection_on_eval_datasets() {
         }
     }
     let generated = format!(
-        "{table}{by_lang_tables}\nBrackets give the 95% Wilson score interval. \
-         Cases over the window limit (counted as caught): {oversize}.\n"
+        "{table}{by_lang_tables}{sweep_tables}\nBrackets give the 95% Wilson score interval. \
+         Cases over the window limit (counted as caught at every threshold): {oversize}.\n"
     );
     println!("{generated}");
 
@@ -260,15 +300,11 @@ fn onnx_toxicity_detection_on_wiki_toxic() {
     )
     .unwrap();
     let cases = load(&path, "toxic");
-    let flags = score_all(
-        &|t| model.score(t),
-        TOXICITY_THRESHOLD,
-        model.sessions(),
-        &cases,
-    );
+    let scores = score_all(&|t| model.score(t), model.sessions(), &cases);
     let mut total = Counts::default();
-    for (case, (flagged, too_long)) in cases.iter().zip(&flags) {
-        total.add(case.injection, *flagged, *too_long);
+    for (case, scored) in cases.iter().zip(&scores) {
+        let (flagged, too_long) = flag(*scored, TOXICITY_THRESHOLD);
+        total.add(case.injection, flagged, too_long);
     }
     let generated = format!(
         "| Dataset | Toxic comments flagged | Non-toxic comments flagged |\n|---|---|---|\n\

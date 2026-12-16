@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   normalization changes and how many the rules flag with and without it.
   Today: 303 of 100,000 Nemotron-PII documents changed and 1,726 of 63,978
   Wikipedia comments; the rules flag 6 and 0 of them either way.
+- The `onnx_injection` detection evaluation reports a threshold sweep
+  (0.1 to 0.99) on deepset and jackhhao, applied to one scoring pass
+  (`docs/benchmarks.md`). On deepset it moves injections caught from 91 to
+  112 of 263, and benign prompts flagged from 1 to 4 of 399.
 
 ## [1.0.0] - 2026-12-14
 

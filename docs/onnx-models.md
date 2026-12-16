@@ -162,7 +162,11 @@ running inference).
 ## Tuning thresholds
 
 Both `threshold` values default conservatively (`0.85` / `0.90`) to minimize
-false positives. To tune for your traffic:
+false positives. On the public injection datasets the injection threshold
+changes little, because the model's scores sit mostly near 0 or 1: from
+0.99 down to 0.1 it catches 91 to 112 of deepset's 263 injections (the
+sweep is in [benchmarks](benchmarks.md#detection)). Your traffic may
+differ. To tune for it:
 
 1. Set `action = "log_only"` on the stage. Positives are then logged with
    `tracing::warn!` (score and threshold) and allowed. Review those logs,
