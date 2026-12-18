@@ -999,9 +999,7 @@ mod tests {
             parts in proptest::collection::vec(proptest::sample::select(FRAGMENTS), 0..24),
             noise in "[a-zA-Z0-9@._%+\\-:()\\[\\] \t\n]{0,300}",
         ) {
-            for luhn in [true, false] {
-                let r = PiiRedactor::new(all_entities(), luhn).unwrap();
-                let unicode = unicode_redactor(luhn);
+            for (r, unicode) in redactor_pairs() {
                 for s in [parts.concat(), noise.clone()] {
                     let (text, records) = r.redact_text_with_records(&s);
                     let (old_text, old_records) = unicode.redact_text_with_records(&s);
@@ -1010,6 +1008,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The current redactor and [`unicode_redactor`], with and without the
+    /// Luhn check. Built once: compiling the Unicode patterns for every
+    /// proptest case took about a minute in debug builds on slower CI
+    /// runners.
+    fn redactor_pairs() -> &'static [(PiiRedactor, PiiRedactor); 2] {
+        static PAIRS: std::sync::OnceLock<[(PiiRedactor, PiiRedactor); 2]> =
+            std::sync::OnceLock::new();
+        PAIRS.get_or_init(|| {
+            [true, false].map(|luhn| {
+                (
+                    PiiRedactor::new(all_entities(), luhn).unwrap(),
+                    unicode_redactor(luhn),
+                )
+            })
+        })
     }
 
     /// The patterns before their word boundaries and digits were made
