@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- guardrail-rs is now maintained for security fixes: no new features are
+  planned, and contributions are still reviewed. The README says so, the
+  roadmap lists its items as ideas open for a contribution, and the
+  feature request template points there.
+
 ### Added
 
 - `eval/RESULTS.md` shows the disguised injections without normalization
