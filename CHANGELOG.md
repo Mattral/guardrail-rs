@@ -19,8 +19,8 @@ its configuration or its defaults.
   roadmap lists its items as ideas open for a contribution, and the
   feature request template points there.
 - The README's pipeline latency comes from a run on the 1.0.1 code: 5 µs at
-  512 bytes and 59 µs at 8 KB (`docs/benchmarks.md`, which also measures
-  text normalization at 1 to 7% of it).
+  512 bytes and 59 µs at 8 KB. Text normalization adds 1 to 7% of that
+  (`docs/benchmarks.md`).
 
 ### Added
 
