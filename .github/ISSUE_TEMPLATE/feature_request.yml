@@ -2,6 +2,11 @@ name: Feature request
 description: Suggest a new feature, rule, or PII entity type for guardrail-rs
 labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        guardrail-rs is maintained for security fixes, and no new features are planned. A request is most likely to land together with a pull request that implements it. Open ideas are listed in [docs/roadmap.md](https://github.com/Mattral/guardrail-rs/blob/main/docs/roadmap.md).
+
   - type: textarea
     id: problem
     attributes:

@@ -16,6 +16,10 @@ reliable security control. Since 1.0, `guardrail.toml`, the CLI and the
 documented Rust API are stable within 1.x: add keys, don't remove or
 repurpose them.
 
+The project is maintained for security fixes and no new features are
+planned. Prefer fixes, tests, measurements and docs; propose a new feature
+only when asked for one.
+
 ## Crates
 
 | Crate | What lives there |

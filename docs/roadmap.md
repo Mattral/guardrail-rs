@@ -1,7 +1,9 @@
 # Roadmap
 
-Open work, grouped by what it needs to run. Measurements go in
-[`benchmarks.md`](benchmarks.md) when they are done; remove the item here.
+guardrail-rs is maintained for security fixes, and none of the work below
+is scheduled. Each item is open for a contribution. Items are grouped by
+what they need to run; measurements go in [`benchmarks.md`](benchmarks.md)
+when they are done, and the item is removed here.
 
 ## Needs a GPU (A100 or H100, for example in Colab)
 
@@ -21,7 +23,7 @@ Open work, grouped by what it needs to run. Measurements go in
   one batched inference should be far cheaper than one inference per
   window. Prototype it and measure against the 16-window case.
 
-## Planned changes (any machine)
+## Ideas (any machine)
 
 - [ ] Size the automatic ONNX pools by physical cores on SMT machines. The
   automatic size divides the hardware threads between the enabled stages,

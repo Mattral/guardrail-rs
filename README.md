@@ -32,6 +32,9 @@ refuses it.
 > Treat guardrail-rs as one extra layer, not as a security control you can
 > rely on by itself.
 
+**Status:** maintained for security fixes. No new features are planned;
+contributions are still reviewed.
+
 ## Quick start
 
 ```bash
@@ -166,9 +169,9 @@ Method and CI numbers are in
 The release binary is about 10 MB (x86_64 Linux, default features) and
 needs no Python, GPU or model downloads unless you turn on the ML models.
 
-## Where this is going
+## What 1.0 means
 
-**1.0** means:
+Four things hold for 1.0 and the rest of 1.x:
 
 1. **Detection is measured and stated.** Every check is measured on
    labelled data, with intervals and the method published, and the
@@ -193,13 +196,13 @@ and every skipped check is counted in `/metrics` and named in the audit
 log (`failed_open_stages`). If you would rather refuse the request, set
 `pipeline.on_error = "block"`.
 
-Everything outside the "does not do" list above is up for discussion. Open
-work is tracked in the
+No new features are planned. Ideas that a contribution could take on are
+listed in the
 [roadmap](https://github.com/Mattral/guardrail-rs/blob/main/docs/roadmap.md).
 
 ## Contributing
 
-Contributions are welcome, and the most useful ones right now are small:
+Contributions are still reviewed, and the most useful ones are small:
 
 - **Test cases.** Real-world injection attempts, or harmless text that
   gets flagged by mistake. These feed the
