@@ -7,12 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-18
+
+A documentation and test release: no change to the proxy's behaviour,
+its configuration or its defaults.
+
 ### Documentation
 
 - guardrail-rs is now maintained for security fixes: no new features are
   planned, and contributions are still reviewed. The README says so, the
   roadmap lists its items as ideas open for a contribution, and the
   feature request template points there.
+- The README's pipeline latency comes from a run on the 1.0.1 code: 5 µs at
+  512 bytes and 59 µs at 8 KB. Text normalization adds 1 to 7% of that
+  (`docs/benchmarks.md`).
 
 ### Added
 
@@ -22,8 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the Nemotron-PII train split and the wiki_toxic test split have been
   fetched, the detection evaluation records how many of their texts
   normalization changes and how many the rules flag with and without it.
-  Today: 303 of 100,000 Nemotron-PII documents changed and 1,726 of 63,978
-  Wikipedia comments; the rules flag 6 and 0 of them either way.
+  With the 1.0.1 rules, normalization changed 303 of 100,000 Nemotron-PII
+  documents and 1,726 of 63,978 Wikipedia comments; the rules flag 6 and
+  0 of them either way.
 - The `onnx_injection` detection evaluation reports a threshold sweep
   (0.1 to 0.99) on deepset and jackhhao, applied to one scoring pass
   (`docs/benchmarks.md`). On deepset it moves injections caught from 91 to
@@ -1760,7 +1769,8 @@ and multi-part `image_url` round-tripping) in `translate.rs`.
   files, only showing inline code snippets — added explicit file
   pointers to all three.
 
-[Unreleased]: https://github.com/Mattral/guardrail-rs/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Mattral/guardrail-rs/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/Mattral/guardrail-rs/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Mattral/guardrail-rs/compare/v0.7.0...v1.0.0
 [0.7.0]: https://github.com/Mattral/guardrail-rs/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Mattral/guardrail-rs/compare/v0.5.0...v0.6.0
