@@ -160,9 +160,10 @@ The full list, with the reasoning, is in the
 
 ## How fast
 
-With the default checks, one request took **5 µs at 512 bytes and 47 µs at
-8 KB** (0.4.0, one local run). The optional ML models are much slower:
-**36–42 ms per model for a short prompt, around 0.4 s at 1 KB** on the CPU.
+With the default checks, one request took **5 µs at 512 bytes and 59 µs at
+8 KB** (1.0.1 code, one local run). The optional ML models are much slower:
+**36–42 ms per model for a short prompt, around 0.4 s at 1 KB** on the CPU
+(one local run, 2026-10-15).
 Method and CI numbers are in
 [benchmarks](https://github.com/Mattral/guardrail-rs/blob/main/docs/benchmarks.md).
 
@@ -196,13 +197,12 @@ and every skipped check is counted in `/metrics` and named in the audit
 log (`failed_open_stages`). If you would rather refuse the request, set
 `pipeline.on_error = "block"`.
 
-No new features are planned. Ideas that a contribution could take on are
-listed in the
+Ideas that a contribution could take on are listed in the
 [roadmap](https://github.com/Mattral/guardrail-rs/blob/main/docs/roadmap.md).
 
 ## Contributing
 
-Contributions are still reviewed, and the most useful ones are small:
+The most useful contributions are small:
 
 - **Test cases.** Real-world injection attempts, or harmless text that
   gets flagged by mistake. These feed the

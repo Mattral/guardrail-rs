@@ -803,14 +803,38 @@ classifier microbenchmarks — happy to wire that up on request.
 
 ### Local reference run (the README's figures)
 
-The latency numbers quoted in the README come from this one local run, not
-from CI. The CI figures above are medians over shared runners; this run is a
-quieter machine, so it reads somewhat faster.
+The pipeline latency quoted in the README comes from this one local run,
+not from CI. The CI figures above are medians over shared runners; a local
+run reads faster.
+
+- Machine: 8 cores, 16 threads, 23 GB of memory.
+- Code: `main` at `7fbef22` (the 1.0.1 code). Rust 1.99.1.
+- Date: 2026-12-18.
+- Values are Criterion's point estimate (mean), with the 95% confidence
+  interval in parentheses.
+
+| Benchmark | Input | Time |
+|-----------|------:|-----:|
+| `full_pipeline_regex_only` (regex + PII, short request with an email) | short | 1.69 µs (1.66 – 1.73) |
+| `full_pipeline_by_size/clean_with_pii` | 512 B | 5.20 µs (5.11 – 5.30) |
+| `full_pipeline_by_size/clean_with_pii` | 4 KB | 31.0 µs (30.4 – 31.7) |
+| `full_pipeline_by_size/clean_with_pii` | 8 KB | 59.4 µs (58.7 – 60.2) |
+| `full_pipeline_blocked_short_circuit` | short | 0.85 µs (0.84 – 0.86) |
+
+Text normalization, added in 1.0, runs on every request the rules don't
+flag. The same benchmark on the same machine and day, at the commit before
+it (`c34754b`), gave 5.15 µs at 512 B, 28.9 µs at 4 KB and 56.9 µs at
+8 KB: normalization adds 1 to 7%.
+
+#### Earlier run (2026-10-15)
+
+The README quoted this run before 1.0.1. Its pipeline figures are lower
+than the run above; the machine setup and two months of code changes
+differ, and this run doesn't separate the two.
 
 - Machine: 8 cores, 8 threads, 15.5 GB of memory.
 - Code: `main` at `b610ed6`, which includes the single-pass PII redactor.
   Rust 1.99.0.
-- Date: 2026-10-15.
 - Values are Criterion's point estimate (mean), with the 95% confidence
   interval in parentheses.
 
@@ -833,7 +857,7 @@ with the old two-pass PII redactor: 11.8 µs at 512 B, 67.8 µs at 4 KB, and
 
 The ONNX figures in the README are run 2 of
 [ONNX classifiers](#onnx-classifiers-measured-and-far-over-target), from the
-same session.
+same session as this earlier run.
 
 To reproduce:
 
