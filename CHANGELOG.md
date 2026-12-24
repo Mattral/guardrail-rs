@@ -36,8 +36,8 @@ No configuration change is needed. These things behave differently:
   whatever order `stages.pii_redactor.entities` lists the types.
 - A card number is also found next to other digits, such as an expiry date,
   a reference or a phone number, and right after a letter or an escaped line
-  break (`\n` in tool-call arguments). A four-digit number right before a
-  card can be replaced with it.
+  break (`\n` in tool-call arguments). A short number right before or after
+  a card can be replaced with it.
 - Lists of years (`2022 2023 2024 2025`) are no longer taken for card
   numbers.
 - The phone pattern no longer matches part of a longer run of digits, digits
