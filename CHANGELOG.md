@@ -23,9 +23,12 @@ No configuration change is needed. Three things behave differently:
 - With the default entity list, a card number written without separators
   became `[PHONE]` followed by its last digits. It is now replaced whole,
   in whatever order `stages.pii_redactor.entities` lists the types. A card
-  number next to other digits, such as an expiry date, is found too.
-- The phone pattern no longer matches part of a longer number or of a word,
-  or ten digits together that start with 1, such as a Unix timestamp. In
+  number next to other digits, such as an expiry date, is found too, and so
+  is one right after a letter or an escaped line break (`\n` in tool-call
+  arguments).
+- The phone pattern no longer matches part of a longer number or of a hex
+  string, or ten digits together that start with 1, such as a Unix
+  timestamp. In
   tool-call arguments those matches produced invalid JSON. On the
   Nemotron-PII test split, 43% of its matches are phone numbers (33%
   before), and it removes 91.7% of phone numbers (93.0% before). Card
@@ -43,7 +46,9 @@ No configuration change is needed. Three things behave differently:
 
 - The `403` body of a prompt injection or toxicity block no longer contains
   the rule that matched or the model's score. Both are still in the log and
-  the audit record. Policy messages are returned as written.
+  the audit record. This goes by the block code, so a custom stage that
+  uses `prompt_injection` or `toxicity` gets the fixed message too. Policy
+  messages are returned as written.
 
 ### Documentation
 
