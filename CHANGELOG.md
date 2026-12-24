@@ -19,7 +19,9 @@ No configuration change is needed. These things behave differently:
 - **More card and phone numbers are redacted**, in any message. With
   `action = "block"` those requests are refused.
 - **Some numbers are no longer replaced** by `[PHONE]`: Unix timestamps,
-  parts of longer numbers, and digits in hex strings. With
+  parts of longer numbers, and digits in hex strings. A few real phone
+  numbers written the same way now pass through: ten digits together that
+  start with 1, and a country code without `+` (`919876543210`). With
   `redact_responses` the same goes for model responses.
 - **`error.message` is a fixed sentence** for prompt injection and toxicity
   blocks. `error.code` is unchanged. The reason is in the log at `info` and
@@ -39,14 +41,16 @@ No configuration change is needed. These things behave differently:
   in a hex string, or ten digits together that start with 1, such as a Unix
   timestamp. In tool-call arguments those matches left invalid JSON. Other
   ten-digit IDs and ten decimal places are still replaced.
-- National phone numbers with a long last group (`0171 1234567`) or without
-  separators (`07911123456`), and extensions (`x42`, `ext42`), are replaced
-  whole.
-- On the Nemotron-PII test split the phone pattern now removes 94.3% of phone
+- These phone formats are now replaced whole: national numbers with long
+  groups (`0171 1234567`, `(030) 12345678`) or without separators
+  (`07911123456`, `015112345678`), the prefix `00`, Russian and Brazilian
+  mobile numbers (`89161234567`, `21987654321`), a `+` written as `%2B` or
+  `\u002B`, and extensions (`x42`, `ext42`).
+- On the Nemotron-PII test split the phone pattern now removes 94.5% of phone
   numbers (93.0% before), and 43% of its matches are phone numbers (33%
   before). Some card numbers that fail the Luhn check used to be cut up by
   the phone pattern and now pass through whole (`eval/RESULTS-pii.md`).
-- The default checks take about 7% longer: 60 µs at 8 KB against 56 µs for
+- The default checks take about 10% longer: 67 µs at 8 KB against 61 µs for
   1.0.1, medians of five local runs each.
 - Text in these places is now scanned: the Responses API's
   `custom_tool_call` input, `custom_tool_call_output`, `mcp_call` arguments,
