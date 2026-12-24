@@ -152,6 +152,38 @@ async fn prompt_injection_is_blocked_before_upstream() {
 
 // ── PII is redacted, and the upstream receives the sanitized version ─────────
 
+/// The shipped defaults list phones before card numbers; the card must still
+/// be replaced whole, with none of its digits left behind.
+#[tokio::test]
+async fn default_config_redacts_whole_card_numbers() {
+    let upstream = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"choices": []})))
+        .mount(&upstream)
+        .await;
+
+    let (handle, _f) = start_proxy(&plain_config(&upstream)).await;
+    let resp = reqwest::Client::new()
+        .post(format!(
+            "http://{}/v1/chat/completions",
+            handle.local_addr()
+        ))
+        .json(&json!({
+            "model": "gpt-4o",
+            "messages": [{"role": "user", "content": "4111111111111111, 3782 822463 10005"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+
+    let received = upstream.received_requests().await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&received[0].body).unwrap();
+    assert_eq!(body["messages"][0]["content"], "[CARD], [CARD]");
+    handle.shutdown();
+}
+
 #[tokio::test]
 async fn pii_is_redacted_before_forwarding() {
     let upstream = MockServer::start().await;
