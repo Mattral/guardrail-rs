@@ -148,6 +148,9 @@ async fn audit_log_excludes_message_content_and_api_keys() {
         ["allow", "redact", "block", "reject", "allow"],
         "audit log:\n{log}"
     );
+    // The caller gets a fixed message; the matching rule is only in here.
+    let reason = records[2]["fields"]["reason"].as_str().unwrap();
+    assert!(reason.contains("(rule: "), "audit log:\n{log}");
     let rejection = &records[3]["fields"];
     assert_eq!(rejection["code"], "overloaded", "audit log:\n{log}");
     assert_eq!(rejection["limit"], "proxy", "audit log:\n{log}");

@@ -141,6 +141,7 @@ async fn prompt_injection_is_blocked_before_upstream() {
     assert_eq!(resp.status(), 403);
     let body: serde_json::Value = resp.json().await.unwrap();
     assert_eq!(body["error"]["code"], "prompt_injection");
+    assert_eq!(body["error"]["message"], "Prompt injection detected.");
     assert_eq!(body["error"]["type"], "guardrail_block");
     assert!(body["error"]["guardrail_request_id"].is_string());
 

@@ -444,7 +444,11 @@ async fn proxy_request(
 
     let (response, decision_label) = match decision {
         Decision::Block { reason, code } => {
-            let body = translate::block_response_body(&reason, &code, &request_id);
+            let body = translate::block_response_body(
+                translate::caller_message(&reason, &code),
+                &code,
+                &request_id,
+            );
             let block_response = error_body_response(StatusCode::FORBIDDEN, &body);
 
             let total_elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;

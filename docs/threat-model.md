@@ -71,6 +71,9 @@ persona.
   dataset, at the default threshold, it catches 106 of 263 injections
   (40.3%) and flags 3 of 399 benign prompts (0.8%)
   ([details](benchmarks.md#detection)).
+- A caller whose request is blocked is told "Prompt injection detected."
+  The rule that matched, or the model's score, is in the log and the audit
+  record, under the same request ID.
 
 **Residual risk:** Highly novel injection techniques (new jailbreak styles,
 obfuscation that normalization doesn't undo, such as spaced letters or
