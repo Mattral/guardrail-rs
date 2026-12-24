@@ -357,8 +357,11 @@ equal to `sessions`.
 | 8 × 2 | 178 | 12.5 | 642 | 6865 |
 | 16 × 1 | 301 | 10.9 | 1452 | 13513 |
 
-With 8 threads in total, 4 × 2 has the most throughput, half the latency
-of 8 × 1 and half its memory. A second inference thread cuts the latency of one
+With 8 threads in total, 4 × 2 has the most throughput and takes half the
+memory of 8 × 1. A lone request takes 176 ms against 296 ms. The two
+pool-full medians, 310 and 656 ms, are at different loads (4 and 8 requests
+in flight); in the two tables where both setups had 8 in flight, the medians
+were 636 ms for 4 × 2 and 657 ms for 8 × 1. A second inference thread cuts the latency of one
 request by 40% (296 → 176 ms); beyond 4 there is nothing left to gain. Using all 16 hardware threads (bottom three rows) is no faster than
 using 8.
 
@@ -805,7 +808,8 @@ classifier microbenchmarks — happy to wire that up on request.
 
 The pipeline latency quoted in the README comes from this one local run,
 not from CI. The CI figures above are medians over shared runners; a local
-run reads faster.
+run reads faster. It times `Pipeline::run` on a request that is already
+parsed, so HTTP handling and JSON parsing are not in it.
 
 - Machine: 8 cores, 16 threads, 23 GB of memory.
 - Code: `main` at `7fbef22` (the 1.0.1 code). Rust 1.99.1.
@@ -950,7 +954,7 @@ cargo bench -p guardrail-classifiers -- --save-baseline before_change
 # ... make changes ...
 cargo bench -p guardrail-classifiers -- --baseline before_change
 
-# Full-pipeline integration benchmark (assembled Pipeline, end to end)
+# Full-pipeline benchmark (all stages in one `Pipeline::run`; no HTTP or JSON)
 cargo bench -p guardrail-test-suite --bench pipeline
 
 # Or via just:

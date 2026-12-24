@@ -160,8 +160,9 @@ The full list, with the reasoning, is in the
 
 ## How fast
 
-With the default checks, one request took **5 µs at 512 bytes and 59 µs at
-8 KB** (1.0.1 code, one local run). The optional ML models are much slower:
+The default checks took **5 µs on 512 bytes of text and 59 µs on 8 KB**
+(1.0.1 code, one local run). That is the checks alone, without the proxy's
+HTTP handling and JSON parsing. The optional ML models are much slower:
 **36–42 ms per model for a short prompt, around 0.4 s at 1 KB** on the CPU
 (one local run, 2026-10-15).
 Method and CI numbers are in
