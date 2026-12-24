@@ -106,12 +106,19 @@ provider, creating a data-governance and compliance risk.
   keys get through (48% removed). A key is only recognised by a known
   prefix (`sk-`, `ghp_`, `Bearer`) or a phrase naming it right before it
   ("API key", `api_key=`, "client secret is"); a bare random token, such as
-  a UUID, is not, because it can't be told apart from other IDs. About 13%
-  of international phone numbers get through too, including unseparated national
-  numbers (`01232836463`) and 8-digit local ones (`6609-3827`), which look
-  too much like other IDs to match safely.
+  a UUID, is not, because it can't be told apart from other IDs. About 11%
+  of international phone numbers get through too, including 8-digit local
+  ones (`6609-3827`), numbers with a country code but no `+`
+  (`919876543210`) and ten digits together that start with 1, which look too
+  much like other IDs to match safely.
 - The phone pattern also replaces other numbers in phone-like formats,
   mostly other identifiers (fax and account numbers), labelled `[PHONE]`.
+  On the same dataset 43% of its matches were labelled phone numbers. It
+  leaves digits inside a longer number or a hex string alone, and ten
+  digits together that start with 1, such as a Unix timestamp. Other
+  ten-digit IDs are still replaced, and so are ten decimal places
+  (`37.4219983123`). In tool-call arguments that leaves invalid JSON, as the
+  placeholder is not in quotes.
 - Response redaction is off by default.
 - Responses that response redaction can't inspect (body not valid JSON,
   content type other than JSON or SSE) are forwarded unredacted. They are
