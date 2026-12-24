@@ -15,7 +15,7 @@
 //! |----------|---------|
 //! | OpenAI-compatible | message `content` strings, `text` and `refusal` parts, assistant `refusal`, `tool_calls[].function.arguments`, legacy `function_call.arguments` |
 //! | Anthropic | top-level `system` (string or text blocks), message `content` strings, `text` blocks, `tool_use` input (every string value), `tool_result` content (a string, or text, `search_result` and `document` blocks), `search_result` title and content, `document` title, context and text sources |
-//! | OpenAI Responses | `instructions`, `input` (a string, or items: message `content` strings and `input_text` / `output_text` / `refusal` parts, `function_call` and `mcp_call` arguments, `custom_tool_call` input, and the output of `function_call_output`, `custom_tool_call_output`, `mcp_call`, `local_shell_call_output`, `shell_call_output` and `apply_patch_call_output`) |
+//! | OpenAI Responses | `instructions`, `input` (a string, or items: message `content` strings and `input_text` / `output_text` / `refusal` parts, `function_call` and `mcp_call` arguments, `custom_tool_call` input, and the output of `function_call_output`, `custom_tool_call_output`, `mcp_call` (also its `error`), `local_shell_call_output`, `shell_call_output` and `apply_patch_call_output`) |
 //!
 //! Images, audio and files are not scanned (there is no text to scan), and
 //! Anthropic `thinking` blocks are left alone: they are signed, and
@@ -310,8 +310,8 @@ fn extract_responses(value: &Value) -> Result<Vec<Extracted>, GuardrailError> {
     Ok(extracted)
 }
 
-/// One Responses `input` item. Items with no text (reasoning, item
-/// references, built-in tool calls) are skipped.
+/// One Responses `input` item. Types not listed here (reasoning, item
+/// references, most built-in tool calls) are forwarded unscanned.
 fn extract_responses_item(item: &Value, i: usize) -> Result<Option<Extracted>, GuardrailError> {
     let base = format!("/input/{i}");
     let kind = item.get("type").and_then(Value::as_str);
@@ -367,11 +367,16 @@ fn extract_responses_item(item: &Value, i: usize) -> Result<Option<Extracted>, G
             extract_field(item, "input", &base, &mut out);
             Ok(Some(out))
         }
-        // A remote tool's call and its result, in one item.
+        // A remote tool's call and its result, in one item. All of it counts
+        // as tool text, so the stages that score tool results see the output
+        // and the error.
         Some("mcp_call") => {
             let mut out = Extracted::new(Role::Tool);
             extract_field(item, "arguments", &base, &mut out);
             extract_field(item, "output", &base, &mut out);
+            if let Some(error) = item.get("error") {
+                extract_strings(error, &format!("{base}/error"), &mut out);
+            }
             Ok(Some(out))
         }
         Some(
@@ -1034,6 +1039,9 @@ mod tests {
             ]},
             {"type": "mcp_call", "id": "m", "name": "n", "server_label": "s",
              "arguments": "{\"to\":\"d@example.com\"}", "output": "e@example.com"},
+            {"type": "mcp_call", "id": "m2", "name": "n", "server_label": "s", "arguments": "{}",
+             "output": null, "error": {"type": "mcp_tool_execution_error",
+                "content": [{"type": "text", "text": "j@example.com"}]}},
             {"type": "local_shell_call_output", "id": "l", "output": "f@example.com"},
             {"type": "shell_call_output", "call_id": "s", "output": [
                 {"stdout": "g@example.com", "stderr": "h@example.com", "outcome": {"type": "exit", "exit_code": 0}}
@@ -1047,10 +1055,15 @@ mod tests {
             None,
         )
         .unwrap();
+        // The ONNX stages choose the text they score by role.
+        let roles: Vec<Role> = req.messages.iter().map(|m| m.role.clone()).collect();
+        let mut expected_roles = vec![Role::Assistant];
+        expected_roles.resize(8, Role::Tool);
+        assert_eq!(roles, expected_roles);
         let out = redact_and_apply(req, scanned);
 
         let mut expected = body.to_string();
-        for name in ["a", "b", "c", "d", "e", "f", "g", "h", "i"] {
+        for name in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"] {
             expected = expected.replace(&format!("{name}@example.com"), "[EMAIL]");
         }
         assert_eq!(out, serde_json::from_str::<Value>(&expected).unwrap());
@@ -1065,7 +1078,9 @@ mod tests {
         let body = json!({"model": "m", "messages": [{"role": "user", "content": [
             search("1"),
             {"type": "tool_result", "tool_use_id": "t", "content": [
-                search("2"),
+                search("2")
+            ]},
+            {"type": "tool_result", "tool_use_id": "u", "content": [
                 {"type": "document", "title": "d3@example.com", "context": "c3@example.com",
                  "source": {"type": "text", "media_type": "text/plain", "data": "x3@example.com"}}
             ]},

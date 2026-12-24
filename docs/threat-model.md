@@ -207,7 +207,7 @@ deployments, pair this with a proper API gateway or WAF.
 
 ### Response-side injection / indirect prompt injection
 
-Tool results and tool-call arguments in the request history are scanned,
+Most tool results and tool-call arguments in the request history are scanned,
 because they are the main route for indirect injection: every stage that
 scans all messages (regex injection, PII, policy) sees them, and
 `onnx_injection` scores user messages and tool results (OpenAI `tool`
@@ -215,12 +215,14 @@ messages; Anthropic `tool_result` blocks, which sit in user messages).
 The module documentation of
 [`translate`](../crates/guardrail-proxy/src/translate.rs) lists every
 field that is scanned. Item and block types it doesn't list are forwarded
-unscanned, and so are numbers in an Anthropic `tool_use` input, tool
-definitions (`tools`), `user` and `metadata`.
+unscanned: for example Anthropic's `mcp_tool_result` and
+`web_fetch_tool_result`, and the Responses API's `file_search_call` and
+`code_interpreter_call`. So are numbers in an Anthropic `tool_use` input,
+tool definitions (`tools`), `user` and `metadata`.
 Content the upstream fetches itself (server-side tools, web search,
-retrieval) never passes through the proxy and is not inspected, and
-neither is the model's output, apart from PII redaction with
-`redact_responses = true`. Mitigate with careful tool design and output
+retrieval) is not inspected when it is fetched, only if the client sends it
+back in one of the scanned fields. The model's output is not inspected
+either, apart from PII redaction with `redact_responses = true`. Mitigate with careful tool design and output
 validation at the application layer.
 
 ### Multi-turn context injection
