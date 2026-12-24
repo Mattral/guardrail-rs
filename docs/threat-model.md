@@ -108,8 +108,9 @@ provider, creating a data-governance and compliance risk.
   ("API key", `api_key=`, "client secret is"); a bare random token, such as
   a UUID, is not, because it can't be told apart from other IDs. About 11%
   of international phone numbers get through too, including 8-digit local
-  ones (`6609-3827`) and numbers with a country code but no `+`
-  (`919876543210`), which look too much like other IDs to match safely.
+  ones (`6609-3827`), numbers with a country code but no `+`
+  (`919876543210`) and ten digits together that start with 1, which look too
+  much like other IDs to match safely.
 - The phone pattern also replaces other numbers in phone-like formats,
   mostly other identifiers (fax and account numbers), labelled `[PHONE]`.
   On the same dataset 43% of its matches were labelled phone numbers. It
