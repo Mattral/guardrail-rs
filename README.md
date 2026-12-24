@@ -99,7 +99,7 @@ Docker and Kubernetes setups are in
 - **Personal data.** Emails, phone numbers, card numbers (Luhn-checked),
   SSNs, IP addresses and API keys are replaced before the request leaves.
   On a labelled PII dataset it removed over 99% of emails, SSNs, IP
-  addresses, valid card numbers and US-format phone numbers, 84% of
+  addresses, valid card numbers and US-format phone numbers, 89% of
   international phone numbers, and 48% of API keys. The phone pattern also
   replaces other numbers written like phones: 43% of what it matched there
   was labelled a phone number. A key is caught when

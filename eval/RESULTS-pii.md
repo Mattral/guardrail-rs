@@ -16,7 +16,7 @@ How to read these numbers: [README.md](README.md#pii).
 | Label | Entity | All | US locale | International |
 |---|---|---|---|---|
 | email | Email | 544 of 547: 99.5% (98.4–99.8%) | 228 of 230: 99.1% (96.9–99.8%) | 316 of 317: 99.7% (98.2–99.9%) |
-| phone_number | Phone | 235 of 250: 94.0% (90.3–96.3%) | 126 of 126: 100.0% (97.0–100.0%) | 109 of 124: 87.9% (81.0–92.5%) |
+| phone_number | Phone | 240 of 250: 96.0% (92.8–97.8%) | 126 of 126: 100.0% (97.0–100.0%) | 114 of 124: 91.9% (85.8–95.6%) |
 | credit_debit_card | CreditCard | 25 of 129: 19.4% (13.5–27.0%) | 14 of 61: 23.0% (14.2–34.9%) | 11 of 68: 16.2% (9.3–26.7%) |
 | credit_debit_card, Luhn-valid only | CreditCard | 14 of 14: 100.0% (78.5–100.0%) | 8 of 8: 100.0% (67.6–100.0%) | 6 of 6: 100.0% (61.0–100.0%) |
 | ssn | Ssn | 74 of 74: 100.0% (95.1–100.0%) | 45 of 45: 100.0% (92.1–100.0%) | 29 of 29: 100.0% (88.3–100.0%) |
@@ -29,8 +29,8 @@ How to read these numbers: [README.md](README.md#pii).
 | Entity | Matches | On a labelled value of its kind | On other labelled data | On unlabelled text |
 |---|---|---|---|---|
 | Email | 545 | 544 | 1 | 0 |
-| Phone | 529 | 235 | 291 | 3 |
-| CreditCard | 18 | 14 | 4 | 0 |
+| Phone | 537 | 240 | 294 | 3 |
+| CreditCard | 19 | 14 | 5 | 0 |
 | Ssn | 89 | 74 | 10 | 5 |
 | IpAddress | 144 | 77 | 62 | 5 |
 | ApiKey | 23 | 21 | 2 | 0 |
@@ -45,7 +45,7 @@ All 100,000 records of the test split, fetched with `eval/fetch-nemotron-pii.py`
 | Label | Entity | All | US locale | International |
 |---|---|---|---|---|
 | email | Email | 53644 of 53930: 99.5% (99.4–99.5%) | 21901 of 22012: 99.5% (99.4–99.6%) | 31743 of 31918: 99.5% (99.4–99.5%) |
-| phone_number | Phone | 21947 of 23930: 91.7% (91.4–92.1%) | 11635 of 11662: 99.8% (99.7–99.8%) | 10312 of 12268: 84.1% (83.4–84.7%) |
+| phone_number | Phone | 22557 of 23930: 94.3% (94.0–94.6%) | 11635 of 11662: 99.8% (99.7–99.8%) | 10922 of 12268: 89.0% (88.5–89.6%) |
 | credit_debit_card | CreditCard | 2457 of 12867: 19.1% (18.4–19.8%) | 1263 of 6616: 19.1% (18.2–20.1%) | 1194 of 6251: 19.1% (18.1–20.1%) |
 | credit_debit_card, Luhn-valid only | CreditCard | 1527 of 1528: 99.9% (99.6–100.0%) | 792 of 793: 99.9% (99.3–100.0%) | 735 of 735: 100.0% (99.5–100.0%) |
 | ssn | Ssn | 6045 of 6062: 99.7% (99.6–99.8%) | 3967 of 3975: 99.8% (99.6–99.9%) | 2078 of 2087: 99.6% (99.2–99.8%) |
@@ -58,8 +58,8 @@ All 100,000 records of the test split, fetched with `eval/fetch-nemotron-pii.py`
 | Entity | Matches | On a labelled value of its kind | On other labelled data | On unlabelled text |
 |---|---|---|---|---|
 | Email | 53766 | 53644 | 115 | 7 |
-| Phone | 51500 | 21945 | 29270 | 285 |
-| CreditCard | 2232 | 1529 | 688 | 15 |
+| Phone | 52307 | 22555 | 29460 | 292 |
+| CreditCard | 2383 | 1529 | 838 | 16 |
 | Ssn | 7687 | 6043 | 1212 | 432 |
 | IpAddress | 18013 | 10469 | 7324 | 220 |
 | ApiKey | 2995 | 2659 | 331 | 5 |

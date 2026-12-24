@@ -13,9 +13,9 @@
       "unlabelled": 0
     },
     "CreditCard": {
-      "other_labelled": 4,
+      "other_labelled": 5,
       "own_kind": 14,
-      "total": 18,
+      "total": 19,
       "unlabelled": 0
     },
     "Email": {
@@ -31,9 +31,9 @@
       "unlabelled": 5
     },
     "Phone": {
-      "other_labelled": 291,
-      "own_kind": 235,
-      "total": 529,
+      "other_labelled": 294,
+      "own_kind": 240,
+      "total": 537,
       "unlabelled": 3
     },
     "Ssn": {
@@ -132,11 +132,11 @@
     "phone_number": {
       "all": [
         250,
-        235
+        240
       ],
       "intl": [
         124,
-        109
+        114
       ],
       "us": [
         126,
