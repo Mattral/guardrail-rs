@@ -244,8 +244,8 @@ From [measurements on an 8-core machine](benchmarks.md#onnx-on-8-cores-pool-size
   took 13 GiB and were slower than 8.
 - **For a given thread count, 2 intra threads per session is the best
   split** on a large machine. With 8 threads for one stage on 8 cores,
-  4 × 2 had the most throughput (12.9 requests/s), half the latency of 8 × 1
-  under full load (310 against 656 ms), and half its memory. A second thread cuts the latency of a 1 KB
+  4 × 2 had the most throughput (12.9 requests/s) and half the memory of
+  8 × 1. A second thread cuts the latency of a 1 KB
   request by 40% (296 → 176 ms); more than 4 threads per session gained
   nothing.
 - **Long input** costs about 1 s per full window per stage with one thread
