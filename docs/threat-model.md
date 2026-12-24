@@ -212,6 +212,11 @@ because they are the main route for indirect injection: every stage that
 scans all messages (regex injection, PII, policy) sees them, and
 `onnx_injection` scores user messages and tool results (OpenAI `tool`
 messages; Anthropic `tool_result` blocks, which sit in user messages).
+The module documentation of
+[`translate`](../crates/guardrail-proxy/src/translate.rs) lists every
+field that is scanned. Item and block types it doesn't list are forwarded
+unscanned, and so are numbers in an Anthropic `tool_use` input, tool
+definitions (`tools`), `user` and `metadata`.
 Content the upstream fetches itself (server-side tools, web search,
 retrieval) never passes through the proxy and is not inspected, and
 neither is the model's output, apart from PII redaction with

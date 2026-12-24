@@ -128,9 +128,11 @@ everything-in-one-place dumping ground as the proxy grows:
   JSON body is the source of truth and is never rebuilt. `parse_body` walks
   it and extracts every scannable string together with its JSON pointer:
   message `content` strings, `text` parts and blocks, the Anthropic
-  top-level `system`, `tool_result` content, tool-call arguments (OpenAI
+  top-level `system`, tool outputs (Anthropic `tool_result` content and
+  `search_result` blocks, the Responses API's `*_output` items and
+  `mcp_call` output), tool-call arguments (OpenAI
   `tool_calls[].function.arguments`, every string in an Anthropic
-  `tool_use.input`), refusals and plain-text documents. Stages see those
+  `tool_use.input`), refusals and text documents. Stages see those
   strings as a `GuardrailRequest`, whose public shape is unchanged: one
   `ChatMessage` per message (the Anthropic `system` is a leading `system`
   message), one text part per string. After the pipeline,

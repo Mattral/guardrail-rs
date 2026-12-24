@@ -14,12 +14,16 @@
 //! | Provider | Strings |
 //! |----------|---------|
 //! | OpenAI-compatible | message `content` strings, `text` and `refusal` parts, assistant `refusal`, `tool_calls[].function.arguments`, legacy `function_call.arguments` |
-//! | Anthropic | top-level `system` (string or text blocks), message `content` strings, `text` blocks, `tool_use` input (every string value), `tool_result` content (string or text blocks), plain-text `document` sources |
-//! | OpenAI Responses | `instructions`, `input` (a string, or items: message `content` strings and `input_text` / `output_text` / `refusal` parts, `function_call` arguments, `function_call_output` output) |
+//! | Anthropic | top-level `system` (string or text blocks), message `content` strings, `text` blocks, `tool_use` input (every string value), `tool_result` content (a string, or text, `search_result` and `document` blocks), `search_result` title and content, `document` title, context and text sources |
+//! | OpenAI Responses | `instructions`, `input` (a string, or items: message `content` strings and `input_text` / `output_text` / `refusal` parts, `function_call` and `mcp_call` arguments, `custom_tool_call` input, and the output of `function_call_output`, `custom_tool_call_output`, `mcp_call`, `local_shell_call_output`, `shell_call_output` and `apply_patch_call_output`) |
 //!
 //! Images, audio and files are not scanned (there is no text to scan), and
 //! Anthropic `thinking` blocks are left alone: they are signed, and
 //! changing them would make the upstream reject the request.
+//!
+//! Numbers in `tool_use` input are not scanned either (a replacement would
+//! change their JSON type), nor are fields outside the messages: tool
+//! definitions, `user` and `metadata`.
 
 use guardrail_core::{
     request::{
@@ -355,27 +359,49 @@ fn extract_responses_item(item: &Value, i: usize) -> Result<Option<Extracted>, G
         }
         Some("function_call") => {
             let mut out = Extracted::new(Role::Assistant);
-            if let Some(args) = item.get("arguments").and_then(Value::as_str) {
-                out.text(format!("{base}/arguments"), args);
-            }
+            extract_field(item, "arguments", &base, &mut out);
             Ok(Some(out))
         }
-        Some("function_call_output") => {
+        Some("custom_tool_call") => {
+            let mut out = Extracted::new(Role::Assistant);
+            extract_field(item, "input", &base, &mut out);
+            Ok(Some(out))
+        }
+        // A remote tool's call and its result, in one item.
+        Some("mcp_call") => {
+            let mut out = Extracted::new(Role::Tool);
+            extract_field(item, "arguments", &base, &mut out);
+            extract_field(item, "output", &base, &mut out);
+            Ok(Some(out))
+        }
+        Some(
+            "function_call_output"
+            | "custom_tool_call_output"
+            | "local_shell_call_output"
+            | "shell_call_output"
+            | "apply_patch_call_output",
+        ) => {
             let mut out = Extracted::new(Role::Tool);
             match item.get("output") {
-                Some(Value::String(s)) => out.text(format!("{base}/output"), s),
                 Some(Value::Array(parts)) => {
                     for (j, part) in parts.iter().enumerate() {
-                        if let Some(text) = part.get("text").and_then(Value::as_str) {
-                            out.text(format!("{base}/output/{j}/text"), text);
+                        for field in ["text", "stdout", "stderr"] {
+                            extract_field(part, field, &format!("{base}/output/{j}"), &mut out);
                         }
                     }
                 }
-                _ => {}
+                _ => extract_field(item, "output", &base, &mut out),
             }
             Ok(Some(out))
         }
         Some(_) => Ok(None),
+    }
+}
+
+/// The string in `value[field]`, if there is one.
+fn extract_field(value: &Value, field: &str, at: &str, out: &mut Extracted) {
+    if let Some(text) = value.get(field).and_then(Value::as_str) {
+        out.text(format!("{at}/{field}"), text);
     }
 }
 
@@ -580,21 +606,52 @@ fn extract_anthropic_block(block: &Value, at: &str, out: &mut Extracted) {
             Some(Value::String(s)) => out.text(format!("{at}/content"), s),
             Some(Value::Array(inner)) => {
                 for (m, inner_block) in inner.iter().enumerate() {
-                    if let Some(text) = text_block(inner_block) {
-                        out.text(format!("{at}/content/{m}/text"), text);
+                    // Tool results hold text, images, search results and
+                    // documents, never another tool call or result.
+                    if !matches!(
+                        inner_block.get("type").and_then(Value::as_str),
+                        Some("tool_use" | "tool_result")
+                    ) {
+                        extract_anthropic_block(inner_block, &format!("{at}/content/{m}"), out);
                     }
                 }
             }
             _ => {}
         },
-        Some("document")
-            if block.pointer("/source/type").and_then(Value::as_str) == Some("text") =>
-        {
-            if let Some(data) = block.pointer("/source/data").and_then(Value::as_str) {
-                out.text(format!("{at}/source/data"), data);
+        Some("search_result") => {
+            extract_field(block, "title", at, out);
+            extract_text_blocks(block.get("content"), &format!("{at}/content"), out);
+        }
+        Some("document") => {
+            extract_field(block, "title", at, out);
+            extract_field(block, "context", at, out);
+            if let Some(source) = block.get("source") {
+                let at = format!("{at}/source");
+                match source.get("type").and_then(Value::as_str) {
+                    Some("text") => extract_field(source, "data", &at, out),
+                    Some("content") => {
+                        extract_field(source, "content", &at, out);
+                        extract_text_blocks(source.get("content"), &format!("{at}/content"), out);
+                    }
+                    _ => {}
+                }
             }
         }
         _ => {}
+    }
+}
+
+/// The text of every text block in `blocks`, if it is an array.
+fn extract_text_blocks(blocks: Option<&Value>, at: &str, out: &mut Extracted) {
+    for (n, block) in blocks
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        if let Some(text) = text_block(block) {
+            out.text(format!("{at}/{n}/text"), text);
+        }
     }
 }
 
@@ -964,6 +1021,68 @@ mod tests {
         assert_eq!(out["input"][3]["arguments"], "{\"to\":\"[EMAIL]\"}");
         assert_eq!(out["input"][4]["output"], "[EMAIL]");
         assert_eq!(out["store"], false);
+    }
+
+    #[test]
+    fn test_responses_tool_items_are_scanned() {
+        let body = json!({"model": "m", "input": [
+            {"type": "custom_tool_call", "call_id": "a", "name": "n", "input": "to a@example.com"},
+            {"type": "custom_tool_call_output", "call_id": "a", "output": "b@example.com"},
+            {"type": "custom_tool_call_output", "call_id": "a", "output": [
+                {"type": "input_text", "text": "c@example.com"},
+                {"type": "input_image", "image_url": "https://example.com/i.png"}
+            ]},
+            {"type": "mcp_call", "id": "m", "name": "n", "server_label": "s",
+             "arguments": "{\"to\":\"d@example.com\"}", "output": "e@example.com"},
+            {"type": "local_shell_call_output", "id": "l", "output": "f@example.com"},
+            {"type": "shell_call_output", "call_id": "s", "output": [
+                {"stdout": "g@example.com", "stderr": "h@example.com", "outcome": {"type": "exit", "exit_code": 0}}
+            ]},
+            {"type": "apply_patch_call_output", "call_id": "p", "status": "failed", "output": "i@example.com"}
+        ]});
+        let (req, scanned) = parse_api_body(
+            body.to_string().as_bytes(),
+            Api::Responses,
+            Provider::OpenAI,
+            None,
+        )
+        .unwrap();
+        let out = redact_and_apply(req, scanned);
+
+        let mut expected = body.to_string();
+        for name in ["a", "b", "c", "d", "e", "f", "g", "h", "i"] {
+            expected = expected.replace(&format!("{name}@example.com"), "[EMAIL]");
+        }
+        assert_eq!(out, serde_json::from_str::<Value>(&expected).unwrap());
+    }
+
+    #[test]
+    fn test_anthropic_search_results_and_documents_are_scanned() {
+        let search = |n: &str| {
+            json!({"type": "search_result", "source": "https://example.com/doc", "title": format!("t{n}@example.com"),
+                "content": [{"type": "text", "text": format!("s{n}@example.com")}], "citations": {"enabled": true}})
+        };
+        let body = json!({"model": "m", "messages": [{"role": "user", "content": [
+            search("1"),
+            {"type": "tool_result", "tool_use_id": "t", "content": [
+                search("2"),
+                {"type": "document", "title": "d3@example.com", "context": "c3@example.com",
+                 "source": {"type": "text", "media_type": "text/plain", "data": "x3@example.com"}}
+            ]},
+            {"type": "document", "source": {"type": "content", "content": [
+                {"type": "text", "text": "x4@example.com"}
+            ]}},
+            {"type": "document", "source": {"type": "content", "content": "x5@example.com"}},
+            {"type": "document", "source": {"type": "url", "url": "https://example.com/x.pdf"}}
+        ]}]});
+        let (req, scanned) = anthropic(body.to_string().as_bytes());
+        let out = redact_and_apply(req, scanned);
+
+        let mut expected = body.to_string();
+        for name in ["t1", "s1", "t2", "s2", "d3", "c3", "x3", "x4", "x5"] {
+            expected = expected.replace(&format!("{name}@example.com"), "[EMAIL]");
+        }
+        assert_eq!(out, serde_json::from_str::<Value>(&expected).unwrap());
     }
 
     #[test]
