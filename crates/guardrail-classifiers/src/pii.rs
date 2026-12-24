@@ -251,8 +251,8 @@ fn cards_in_run(text: &str, run: Range<usize>, validate_luhn: bool) -> Vec<Range
         });
     }
 
-    // Numbers in any grouping: a whole part between two phone numbers, or
-    // else what is left of it around the cards found so far.
+    // Numbers in any grouping: from the start of a part between two phone
+    // numbers, also over the cards found so far, or else around those.
     let phone_like = |window: &Range<usize>| {
         let starts_like_one = plus || text[groups[window.start].clone()].starts_with('0');
         window.end < groups.len() && starts_like_one
@@ -269,10 +269,8 @@ fn cards_in_run(text: &str, run: Range<usize>, validate_luhn: bool) -> Vec<Range
         let free_end = next_card[start].min(part_end);
         let part = longest_prefix(&groups[start..part_end]);
         let free = longest_prefix(&groups[start..free_end]);
-        let starts_part = start == first || in_phone[start - 1];
-        let is_whole = starts_part && start + part == part_end;
         let mut found = false;
-        for len in [if is_whole { part } else { 0 }, free] {
+        for len in [part, free] {
             let window = start..start + len;
             if !found && len > 0 && !phone_like(&window) && is_card(&groups[window.clone()]) {
                 start = window.end;
@@ -343,17 +341,18 @@ fn longest_prefix(groups: &[Range<usize>]) -> usize {
 
 /// How many groups the number at the start of `groups` has, for each way
 /// cards are written that fits: 13 to 19 digits together, or 4-4-4-4-3,
-/// 4-4-4-4, 4-6-5, 4-6-4 or 4-4-4-2. Payment cards start with 2 to 6.
+/// 4-4-4-4, 4-6-5, 4-6-4, 4-4-4-2 or 6-10. Payment cards start with 2 to 6.
 fn card_shaped<'a>(
     bytes: &'a [u8],
     groups: &'a [Range<usize>],
 ) -> impl Iterator<Item = usize> + 'a {
-    const SHAPES: [&[usize]; 5] = [
+    const SHAPES: [&[usize]; 6] = [
         &[4, 4, 4, 4, 3],
         &[4, 4, 4, 4],
         &[4, 6, 5],
         &[4, 6, 4],
         &[4, 4, 4, 2],
+        &[6, 10],
     ];
     let starts = groups
         .first()
@@ -379,13 +378,16 @@ fn one_separator(bytes: &[u8], groups: &[Range<usize>]) -> bool {
 /// Phone numbers in a run of digit groups: ten digits together, 3-3-4 with
 /// one kind of separator, or the end of `(555) 867-5309`. A card number
 /// that the last four digits could belong to wins if it goes on with the
-/// same separator.
+/// same separator, or if the phone number has spaces and the card number one
+/// kind of separator (`101 250 4111-1111-1111-1111`).
 fn phones_in_run(text: &str, groups: &[Range<usize>], cards: &[Range<usize>]) -> Vec<Range<usize>> {
     let bytes = text.as_bytes();
+    let mut starts_evenly_spaced_card = vec![false; groups.len()];
     let mut starts_card = vec![false; groups.len()];
     let mut inside_card = vec![false; groups.len()];
     for card in cards {
         starts_card[card.start] = true;
+        starts_evenly_spaced_card[card.start] = one_separator(bytes, &groups[card.clone()]);
         inside_card[card.start + 1..card.end].fill(true);
     }
     let mut phones = Vec::new();
@@ -401,10 +403,13 @@ fn phones_in_run(text: &str, groups: &[Range<usize>], cards: &[Range<usize>]) ->
     }
     while at < groups.len() {
         let len = match lens[at..] {
-            [10, ..] => 1,
+            [10, ..] if !inside_card[at] => 1,
             [3, 3, 4, ..] if one_separator(bytes, &groups[at..at + 3]) => {
                 let goes_on = groups.len() > at + 3 && one_separator(bytes, &groups[at..at + 4]);
-                let in_card = inside_card[at] || (goes_on && starts_card[at + 2]);
+                let spaced = bytes[groups[at].end] == b' ';
+                let in_card = inside_card[at]
+                    || (goes_on && starts_card[at + 2])
+                    || (spaced && starts_evenly_spaced_card[at + 2]);
                 if in_card {
                     0
                 } else {
@@ -1072,6 +1077,13 @@ mod tests {
     #[case("+49 1512 2259 109", "+49 1512 2259 109")]
     #[case("+4915122259471 12 34", "+4915122259471 12 34")]
     #[case("123 456 4111 1111 1111 1111", "123 456 [CARD]")]
+    #[case("101 250 4111-1111-1111-1111 12/27", "101 250 [CARD] 12/27")]
+    #[case("411111 1111111111", "[CARD]")]
+    #[case("30569309 025904 4111 1111 1111 1111", "[CARD] [CARD]")]
+    #[case("8146 2900 6121 1640 0127", "[CARD]")]
+    #[case("5658 6473 2133 7067 75 07/31", "[CARD] 07/31")]
+    #[case("0101 1111 1111 1111", "[CARD]")]
+    #[case("555-867 5309 1018", "[CARD]")]
     #[case("6212 3456 7890 1234 569 555 1234", "[CARD] 555 1234")]
     #[case(r"a\t621234567890 1234 569", r"a\t[CARD]")]
     #[case(r"a\r621234567890 1234 569", r"a\r[CARD]")]
