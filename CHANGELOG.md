@@ -34,8 +34,6 @@ No configuration change is needed. Three things behave differently:
   before), and it removes 91.7% of phone numbers (93.0% before). Card
   numbers that fail the Luhn check were often cut up by the phone pattern;
   they now usually pass through whole (`eval/RESULTS-pii.md`).
-  The default checks take about 7% longer: 58 µs at 8 KB against 54 µs in
-  the same local run.
 - Text in these places is now scanned: the Responses API's
   `custom_tool_call` input, `custom_tool_call_output`, `mcp_call` arguments
   and output, and shell and patch outputs; Anthropic `search_result`
