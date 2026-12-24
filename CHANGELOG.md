@@ -35,8 +35,11 @@ No configuration change is needed. These things behave differently:
   (`4111111111111111` gave `[PHONE]111111`). They are now replaced whole, in
   whatever order `stages.pii_redactor.entities` lists the types.
 - A card number is also found next to other digits, such as an expiry date,
-  and right after a letter or an escaped line break (`\n` in tool-call
-  arguments).
+  a reference or a phone number, and right after a letter or an escaped line
+  break (`\n` in tool-call arguments). A four-digit number right before a
+  card can be replaced with it.
+- Lists of years (`2022 2023 2024 2025`) are no longer taken for card
+  numbers.
 - The phone pattern no longer matches part of a longer run of digits, digits
   in a hex string, or ten digits together that start with 1, such as a Unix
   timestamp. In tool-call arguments those matches left invalid JSON. Other
@@ -50,8 +53,6 @@ No configuration change is needed. These things behave differently:
   numbers (93.0% before), and 43% of its matches are phone numbers (33%
   before). Some card numbers that fail the Luhn check used to be cut up by
   the phone pattern and now pass through whole (`eval/RESULTS-pii.md`).
-- The default checks take about 10% longer: 67 µs at 8 KB against 61 µs for
-  1.0.1, medians of five local runs each.
 - Text in these places is now scanned: the Responses API's
   `custom_tool_call` input, `custom_tool_call_output`, `mcp_call` arguments,
   output and error, and shell and patch outputs; Anthropic `search_result`
