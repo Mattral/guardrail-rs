@@ -168,7 +168,7 @@ limits: [threat model](threat-model.md#1-prompt-injection-request-side).
 | Entity type | Default replacement | Notes |
 |-------------|---------------------|-------|
 | `email` | `[EMAIL]` | RFC 5321-style pattern. |
-| `phone` | `[PHONE]` | North American formats (`+1-555-867-5309`, `(555) 867-5309`, `555.867.5309`, `5558675309`); international numbers with a country code (`+7 495 728-5438`, `+33 3 21 45 72 89`); national numbers with a leading 0 and separators (`0161 457 8932`, `02-627-4865`, `030 12345678`). The last two need 9–15 digits. An extension (`x42`, `ext42`) is replaced with the number. Digits inside a longer number or a hex string are left alone, and so are ten digits together that start with 1, such as a Unix timestamp. |
+| `phone` | `[PHONE]` | North American formats (`+1-555-867-5309`, `(555) 867-5309`, `555.867.5309`, `5558675309`); international numbers with a country code (`+7 495 728-5438`, `+33 3 21 45 72 89`); national numbers with a leading 0 (`0161 457 8932`, `(030) 12345678`, `015112345678`). The last two need 9–15 digits. Also eleven digits together as Russian and Brazilian mobile numbers are written (`89161234567`, `21987654321`). An extension (`x42`, `ext42`) is replaced with the number. Digits inside a longer number or a hex string are left alone, and so are ten digits together that start with 1, such as a Unix timestamp. |
 | `credit_card` | `[CARD]` | 13–19 digit sequences; subject to `validate_luhn`. Always matched before `phone`, whatever the order of `entities`, and also next to other digits such as an expiry date. |
 | `ssn` | `[SSN]` | `123-45-6789` or `123 45 6789`. |
 | `ip_address` | `[IP_ADDRESS]` | IPv4 and simplified IPv6. Clock times such as `18:22:45` are not matched. |

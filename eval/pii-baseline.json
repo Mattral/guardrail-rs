@@ -31,9 +31,9 @@
       "unlabelled": 5
     },
     "Phone": {
-      "other_labelled": 294,
+      "other_labelled": 297,
       "own_kind": 240,
-      "total": 537,
+      "total": 540,
       "unlabelled": 3
     },
     "Ssn": {
@@ -62,7 +62,7 @@
     "credit_debit_card": {
       "all": [
         129,
-        25
+        26
       ],
       "intl": [
         68,
@@ -70,7 +70,7 @@
       ],
       "us": [
         61,
-        14
+        15
       ]
     },
     "credit_debit_card, Luhn-valid only": {

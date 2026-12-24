@@ -96,7 +96,7 @@ fn redaction_targets(entry: &PatternEntry, text: &str, validate_luhn: bool) -> V
     }
     let keep = |m: &regex::Match<'_>, group: bool| {
         keep_match(&entry.entity_type, m.as_str(), group)
-            && !(entry.entity_type == PiiEntityType::Phone && is_in_hex_string(text, m.range()))
+            && !(entry.entity_type == PiiEntityType::Phone && is_part_of_id(text, m.range()))
     };
     if entry.regex.captures_len() == 1 {
         return entry
@@ -109,10 +109,9 @@ fn redaction_targets(entry: &PatternEntry, text: &str, validate_luhn: bool) -> V
     let mut targets = Vec::new();
     let mut pos = 0;
     while let Some(caps) = entry.regex.captures_at(text, pos) {
-        let (m, group) = match (caps.get(1), caps.get(0)) {
-            (Some(m), _) => (m, true),
-            (None, Some(m)) => (m, false),
-            (None, None) => break,
+        let (m, group) = match caps.iter().skip(1).flatten().next() {
+            Some(m) => (m, true),
+            None => (caps.get_match(), false),
         };
         // What the pattern takes after the group (the letter after a phone
         // number) can be the start of the next match.
@@ -266,30 +265,39 @@ fn card_shaped_at(text: &str, start: usize, valid: impl Fn(&str) -> bool) -> Opt
         .map(|end| start..end)
 }
 
-/// Whether the match at `range` is digits only and sits in a hex string: the
-/// letters and digits around it are all hex digits, with at least one letter.
-fn is_in_hex_string(text: &str, range: Range<usize>) -> bool {
-    if !text[range.clone()].bytes().all(|b| b.is_ascii_digit()) {
+/// Whether the digits at `range`, if written without separators, belong to a
+/// longer ID: a hex string of 12 or more characters around them, or one or
+/// two letters right before eleven digits (`"L28492017456"`).
+fn is_part_of_id(text: &str, range: Range<usize>) -> bool {
+    /// How far to look each way. The rest of a longer word doesn't matter,
+    /// and looking at all of it for every match in it would be quadratic.
+    const REACH: usize = 64;
+    let bytes = text.as_bytes();
+    let digits = &bytes[range.clone()];
+    if !digits.iter().all(u8::is_ascii_digit) {
         return false;
     }
-    let in_word = |c: &char| c.is_ascii_alphanumeric();
+    let in_word = |b: &&u8| b.is_ascii_alphanumeric();
     let before = &text[..range.start];
-    let mut around = text[range.end..].chars().take_while(in_word).chain(
-        before
-            .chars()
-            .rev()
-            .take_while(in_word)
-            .take(if ends_with_escape(before) {
-                0
-            } else {
-                usize::MAX
-            }),
-    );
-    let mut letter = false;
-    around.all(|c| {
-        letter |= c.is_ascii_alphabetic();
-        c.is_ascii_hexdigit()
-    }) && letter
+    let left = if ends_with_escape(before) {
+        0
+    } else {
+        let near = before.as_bytes().iter().rev().take(REACH);
+        near.take_while(in_word).count()
+    };
+    let near = bytes[range.end..].iter().take(REACH);
+    let right = near.take_while(in_word).count();
+    if (1..=2).contains(&left) && digits.len() == 11 && !matches!(digits[0], b'0' | b'1') {
+        return true;
+    }
+    let word = &bytes[range.start - left..range.end + right];
+    let word = word
+        .strip_prefix(b"0x")
+        .or_else(|| word.strip_prefix(b"0X"))
+        .unwrap_or(word);
+    word.len() >= 12
+        && word.iter().all(u8::is_ascii_hexdigit)
+        && word.iter().any(u8::is_ascii_alphabetic)
 }
 
 /// Whether a match of `entity`'s pattern is redacted. The patterns alone
@@ -310,7 +318,7 @@ fn keep_match(entity: &PiiEntityType, matched: &str, after_key_phrase: bool) -> 
 }
 
 /// Whether a phone-pattern match is kept. The international and national
-/// alternatives (starting with `+` or `0`) need 9 to 15 digits, the range of
+/// alternatives (starting with `+`, `0` or `(0`) need 9 to 15 digits, the range of
 /// real numbers with their prefixes; and an SSN-shaped value
 /// (`123-45-6789`) is left for the SSN pattern.
 ///
@@ -321,7 +329,8 @@ fn phone_match_is_plausible(s: &str) -> bool {
         return false;
     }
     let digits = s.bytes().filter(u8::is_ascii_digit).count();
-    if (s.starts_with('+') || s.starts_with('0')) && !(9..=15).contains(&digits) {
+    let start = s.trim_start_matches('(');
+    if (start.starts_with('+') || start.starts_with('0')) && !(9..=15).contains(&digits) {
         return false;
     }
     let groups: Vec<&str> = s.split('-').collect();
@@ -800,25 +809,27 @@ fn entity_pattern(entity: &PiiEntityType) -> &'static str {
     match entity {
         PiiEntityType::Email => r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}",
         PiiEntityType::Phone => {
-            // Three kinds of number; at each position the first that matches
-            // wins, so a North American number is never lost to a longer
-            // match that the digit check then drops:
+            // At each position the first kind that matches wins, so a North
+            // American number is never lost to a longer match that the
+            // digit check then drops:
             // - North American: +1-555-867-5309, (555) 867-5309,
             //   555.867.5309, 5558675309, 555-867-5309x42, also after a
             //   trunk 0 (0171 1234567);
-            // - national with a trunk 0 and separators: 0161 457 8932,
-            //   02-627-4865, 031 234 789, 030 12345678;
+            // - national with a trunk 0: 0161 457 8932, 02-627-4865,
+            //   (030) 12345678, 033201 45678, 015112345678; also with the
+            //   prefix 00 (0033612345678);
+            // - eleven digits together as Russian (89161234567) and
+            //   Brazilian (21987654321) mobile numbers are written;
             // - international, with a country code: +7 495 728-5438,
-            //   +962 79 856 4321, +33 3 21 45 72 89.
-            // The first two (capture group 1) are never part of a longer run
-            // of digits, but letters may touch them: text copied from a page
-            // runs words together, and tool-call arguments are scanned as
-            // JSON text, where a line break is `\n`. Digits without
-            // separators in a hex string are left alone
-            // (`is_in_hex_string`). Numbers starting with + or 0 need 9 to
-            // 15 digits, and none may have SSN shape
-            // (`phone_match_is_plausible`).
-            r"(?:(?-u:\b{start-half})|[A-Za-z_]|\\u[0-9a-fA-F]{4}|%[0-9a-fA-F]{2})((?:\+?1[\s\-.]?)?\(?0?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}(?:(?i:x|ext\.?)[0-9]{1,6})?|0[0-9]{1,4}(?:(?:[ .\-][0-9]{2,4}){1,3}|[ .\-][0-9]{5,8}))(?:(?-u:\b{end-half})|[A-Za-z_])|\+[0-9]{1,3}(?:[ .\-]?\(?[0-9]{1,5}\)?){2,6}"
+            //   +962 79 856 4321, and with the + escaped, as in URLs
+            //   (%2B447911123456) and JSON (\u002B).
+            // All but a plain + are never part of a longer run of digits,
+            // but letters may touch them: text copied from a page runs
+            // words together, and tool-call arguments are scanned as JSON
+            // text, where a line break is `\n`. The capture groups leave
+            // out the neighbours. `phone_match_is_plausible` and
+            // `is_part_of_id` drop what is not a phone number.
+            r"(?:(?-u:\b{start-half})|[A-Za-z_]|\\u[0-9a-fA-F]{4}|%[0-9a-fA-F]{2})((?:(?:\+?1[\s\-.]?)?\(?|\(?0)\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}(?:(?i:x|ext\.?)[0-9]{1,6})?|\(?0[0-9]{1,5}\)?(?:[ .\-][0-9]{2,8}){1,3}|\(0[0-9]{1,5}\)[0-9]{5,8}|0[0-9]{9,13}|8[3-9][0-9]{9}|[1-9][1-9]9[0-9]{8})(?:(?-u:\b{end-half})|[A-Za-z_])|\+[0-9]{1,3}(?:[ .\-]?\(?[0-9]{1,5}\)?){2,6}|(?:%2[Bb]|\\u002[Bb])([0-9](?:[ .\-]?[0-9]){8,14})(?:(?-u:\b{end-half})|[A-Za-z_])"
         }
         PiiEntityType::CreditCard => {
             // Matches 13–19 digit sequences with optional spaces/hyphens.
@@ -875,6 +886,22 @@ mod tests {
     #[case("(0161) 496 0000", "[PHONE]")]
     #[case("030 12345678", "[PHONE]")]
     #[case("07911123456", "[PHONE]")]
+    #[case("081234567890", "[PHONE]")]
+    #[case("Mobil: 015112345678", "Mobil: [PHONE]")]
+    #[case("0033612345678", "[PHONE]")]
+    #[case("89161234567", "[PHONE]")]
+    #[case("21987654321", "[PHONE]")]
+    #[case("tel21987654321", "tel[PHONE]")]
+    #[case("Tel (030) 12345678", "Tel [PHONE]")]
+    #[case("Tel (030)12345678", "Tel [PHONE]")]
+    #[case("033201 45678", "[PHONE]")]
+    #[case("030 123 45678", "[PHONE]")]
+    #[case("Tel 012-345 67890", "Tel [PHONE]")]
+    #[case("From=%2B447911123456", "From=%2B[PHONE]")]
+    #[case("1.1.1.1 0161 457 8932", "1.1.1.1 [PHONE]")]
+    #[case("c5558675309", "c[PHONE]")]
+    #[case(r"a\n89161234567", r"a\n[PHONE]")]
+    #[case(r#"{"to":"\u002B447911123456"}"#, r#"{"to":"\u002B[PHONE]"}"#)]
     #[case(r"a\n030 12345678", r"a\n[PHONE]")]
     #[case("Tel02-627-4865Fax", "Tel[PHONE]Fax")]
     #[case("Phone555-867-5309Email", "Phone[PHONE]Email")]
@@ -905,9 +932,24 @@ mod tests {
     #[case("id 41555501320000")]
     #[case("sha a4155550132bc")]
     #[case("id 7b1e3f2a-1c3e-479b-8e4d-4155550132bc")]
+    #[case("0x7f4155550132ab")]
+    #[case("id L28492017456")]
+    #[case("q=a%2B123")]
     fn test_numbers_that_are_not_phones_are_kept(#[case] text: &str) {
         let r = PiiRedactor::new(vec![PiiEntityType::Phone], true).unwrap();
         assert_eq!(r.redact_text(text), text);
+    }
+
+    /// Ten digits in every eleven characters of one long hex word: the check
+    /// for hex strings must not look at the whole word for each of them.
+    #[test]
+    fn test_long_hex_string_is_scanned_in_linear_time() {
+        let r = PiiRedactor::new(vec![PiiEntityType::Phone], true).unwrap();
+        let text = "a5558675309".repeat(50_000);
+        let start = std::time::Instant::now();
+        assert_eq!(r.redact_text(&text), text);
+        let elapsed = start.elapsed();
+        assert!(elapsed < std::time::Duration::from_secs(20), "{elapsed:?}");
     }
 
     #[rstest]
@@ -1357,7 +1399,7 @@ mod tests {
             (PiiEntityType::CreditCard, r"(?:\b|[A-Za-z_]|\\u[0-9a-fA-F]{4}|%[0-9a-fA-F]{2})((?:\d[ \-]?){13,19})\b"),
             (
                 PiiEntityType::Phone,
-                r"(?:\b{start-half}|[A-Za-z_]|\\u[0-9a-fA-F]{4}|%[0-9a-fA-F]{2})((?:\+?1[\s\-.]?)?\(?0?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}(?:(?i:x|ext\.?)[0-9]{1,6})?|0\d{1,4}(?:(?:[ .\-]\d{2,4}){1,3}|[ .\-]\d{5,8}))(?:\b{end-half}|[A-Za-z_])|\+\d{1,3}(?:[ .\-]?\(?\d{1,5}\)?){2,6}",
+                r"(?:\b{start-half}|[A-Za-z_]|\\u[0-9a-fA-F]{4}|%[0-9a-fA-F]{2})((?:(?:\+?1[\s\-.]?)?\(?|\(?0)\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}(?:(?i:x|ext\.?)[0-9]{1,6})?|\(?0\d{1,5}\)?(?:[ .\-]\d{2,8}){1,3}|\(0\d{1,5}\)\d{5,8}|0\d{9,13}|8[3-9]\d{9}|[1-9][1-9]9\d{8})(?:\b{end-half}|[A-Za-z_])|\+\d{1,3}(?:[ .\-]?\(?\d{1,5}\)?){2,6}|(?:%2[Bb]|\\u002[Bb])(\d(?:[ .\-]?\d){8,14})(?:\b{end-half}|[A-Za-z_])",
             ),
             (PiiEntityType::Ssn, r"\b\d{3}[-\s]\d{2}[-\s]\d{4}\b"),
             (
