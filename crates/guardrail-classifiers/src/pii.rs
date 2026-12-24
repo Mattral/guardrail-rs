@@ -94,8 +94,8 @@ struct PatternEntry {
 /// with a capture group, the group where it took part (an API key after a
 /// phrase naming it), filtered by [`keep_match`].
 fn redaction_targets(entry: &PatternEntry, text: &str, validate_luhn: bool) -> Vec<Range<usize>> {
-    if entry.entity_type == PiiEntityType::CreditCard && validate_luhn {
-        return card_targets(&entry.regex, text);
+    if entry.entity_type == PiiEntityType::CreditCard {
+        return card_targets(&entry.regex, text, validate_luhn);
     }
     let keep =
         |m: &regex::Match<'_>, group: bool| keep_match(&entry.entity_type, m.as_str(), group);
@@ -118,24 +118,31 @@ fn redaction_targets(entry: &PatternEntry, text: &str, validate_luhn: bool) -> V
         .collect()
 }
 
-/// Card numbers in `text`, by the card pattern and the Luhn check.
+/// Card numbers in `text`, by the card pattern and, if `validate_luhn`, the
+/// Luhn check.
 ///
 /// The pattern takes up to 19 digits with single separators, so digits next
 /// to a card number (an expiry date, a security code, a reference) become
 /// part of the match and make the check fail. Such a match is searched again
 /// for a number written the way cards are, unless it is the rest of an IBAN,
 /// which is written in groups of four too.
-fn card_targets(pattern: &Regex, text: &str) -> Vec<Range<usize>> {
+///
+/// A match that stops at 19 digits with more groups to come may be made of
+/// two phone numbers, so it isn't taken as a card as it stands.
+fn card_targets(pattern: &Regex, text: &str, validate_luhn: bool) -> Vec<Range<usize>> {
+    let valid = |digits: &str| !validate_luhn || luhn_valid(digits);
     let mut targets = Vec::new();
     let mut pos = 0;
-    while let Some(m) = pattern.find_at(text, pos) {
+    while let Some(m) = pattern.captures_at(text, pos).and_then(|c| c.get(1)) {
         let digits = m.as_str().trim_end_matches([' ', '-']);
-        let card = if luhn_valid(digits) {
-            Some(m.start()..m.start() + digits.len())
-        } else if follows_iban_prefix(&text[..m.start()]) {
+        let whole = m.start()..m.start() + digits.len();
+        let cut_off = matches!(text.as_bytes()[whole.end..], [b' ' | b'-', b'0'..=b'9', ..]);
+        let card = if valid(digits) && !(cut_off && (validate_luhn || has_phone_groups(digits))) {
+            Some(whole)
+        } else if is_iban_rest(&text[..m.start()], digits) {
             None
         } else {
-            digit_group_starts(m.as_str()).find_map(|at| card_shaped_at(text, m.start() + at))
+            digit_group_starts(digits).find_map(|at| card_shaped_at(text, m.start() + at, valid))
         };
         pos = card.as_ref().map_or(m.end(), |c| c.end);
         targets.extend(card);
@@ -143,17 +150,23 @@ fn card_targets(pattern: &Regex, text: &str) -> Vec<Range<usize>> {
     targets
 }
 
-/// Whether `before` ends with a country code, two check digits and a
-/// separator (`"FR72 "`).
-fn follows_iban_prefix(before: &str) -> bool {
-    matches!(
-        before.as_bytes(),
-        [.., a, b, c, d, b' ' | b'-']
-            if a.is_ascii_uppercase()
-                && b.is_ascii_uppercase()
-                && c.is_ascii_digit()
-                && d.is_ascii_digit()
-    )
+/// Whether the digit groups contain a phone number: 3-3-4 or ten together.
+fn has_phone_groups(digits: &str) -> bool {
+    let groups: Vec<usize> = digits.split([' ', '-']).map(str::len).collect();
+    groups.contains(&10) || groups.windows(3).any(|w| w == [3, 3, 4])
+}
+
+/// Whether `digits`, found after `before`, are the rest of an IBAN: they
+/// follow a country code and two check digits (`"FR72 "`), or the country
+/// code alone and start with the check digits.
+fn is_iban_rest(before: &str, digits: &str) -> bool {
+    let country = |code: &[u8]| code.iter().all(u8::is_ascii_uppercase);
+    let check = |code: &[u8]| code.iter().all(u8::is_ascii_digit);
+    match before.as_bytes() {
+        [.., a, b, c, d, b' ' | b'-'] if country(&[*a, *b]) && check(&[*c, *d]) => true,
+        [.., a, b] if country(&[*a, *b]) => digits.find([' ', '-']) == Some(2),
+        _ => false,
+    }
 }
 
 /// Where each run of digits in `s` starts.
@@ -165,8 +178,8 @@ fn digit_group_starts(s: &str) -> impl Iterator<Item = usize> + '_ {
 
 /// The card number starting at `start`, if there is one: 13 to 19 digits
 /// together, 4-4-4-4, 4-6-5 or 4-6-4 with one kind of separator, starting
-/// with 2 to 6 as payment cards do, and passing the Luhn check.
-fn card_shaped_at(text: &str, start: usize) -> Option<Range<usize>> {
+/// with 2 to 6 as payment cards do, and passing `valid`.
+fn card_shaped_at(text: &str, start: usize, valid: impl Fn(&str) -> bool) -> Option<Range<usize>> {
     const GROUPED: [&[usize]; 3] = [&[4, 4, 4, 4], &[4, 6, 5], &[4, 6, 4]];
     let bytes = text.as_bytes();
     if !matches!(bytes.get(start), Some(b'2'..=b'6')) {
@@ -208,7 +221,7 @@ fn card_shaped_at(text: &str, start: usize) -> Option<Range<usize>> {
     single
         .into_iter()
         .chain(GROUPED.iter().filter_map(|g| grouped(g)))
-        .find(|&end| word_ends(end) && luhn_valid(&text[start..end]))
+        .find(|&end| word_ends(end) && valid(&text[start..end]))
         .map(|end| start..end)
 }
 
@@ -725,8 +738,10 @@ fn entity_pattern(entity: &PiiEntityType) -> &'static str {
             r"(?:\+?1[\s\-.]?)?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}|\+[0-9]{1,3}(?:[ .\-]?\(?[0-9]{1,5}\)?){2,6}|(?-u:\b)0[0-9]{1,4}(?:[ .\-][0-9]{2,4}){1,3}(?-u:\b)"
         }
         PiiEntityType::CreditCard => {
-            // Matches 13–19 digit sequences with optional spaces/hyphens
-            r"(?-u:\b)(?:[0-9][ \-]?){13,19}(?-u:\b)"
+            // Matches 13–19 digit sequences with optional spaces/hyphens.
+            // A letter may come right before: tool-call arguments are
+            // scanned as JSON text, where a line break is `\n`.
+            r"(?:(?-u:\b)|[A-Za-z_]|\\u[0-9a-fA-F]{4})((?:[0-9][ \-]?){13,19})(?-u:\b)"
         }
         PiiEntityType::Ssn => r"(?-u:\b)[0-9]{3}[-\s][0-9]{2}[-\s][0-9]{4}(?-u:\b)",
         PiiEntityType::IpAddress => {
@@ -797,9 +812,28 @@ mod tests {
     #[case("4111 1111 1111 1111 5555 5555 5555 4444", "[CARD] [CARD]")]
     #[case("4111 1111 1111 1112 12/27", "4111 1111 1111 1112 12/27")]
     #[case("FR72 4111 1111 1111 1111 780", "FR72 4111 1111 1111 1111 780")]
+    #[case(r"card:\n4111 1111 1111 1111", r"card:\n[CARD]")]
+    #[case(r"card:\u00a04111111111111111", r"card:\u00a0[CARD]")]
+    #[case("Visa4111111111111111", "Visa[CARD]")]
+    #[case("555-867-5309 555-104-4567", "555-867-5309 555-104-4567")]
     fn test_card_next_to_other_digits(#[case] text: &str, #[case] expected: &str) {
         let r = PiiRedactor::new(vec![PiiEntityType::CreditCard], true).unwrap();
         assert_eq!(r.redact_text(text), expected);
+    }
+
+    #[rstest]
+    #[case(true)]
+    #[case(false)]
+    fn test_two_phone_numbers_are_not_a_card(#[case] validate_luhn: bool) {
+        let r = PiiRedactor::new(
+            vec![PiiEntityType::Phone, PiiEntityType::CreditCard],
+            validate_luhn,
+        )
+        .unwrap();
+        assert_eq!(
+            r.redact_text("555-867-5309 555-104-4567"),
+            "[PHONE] [PHONE]"
+        );
     }
 
     #[rstest]
@@ -1175,7 +1209,7 @@ mod tests {
     fn unicode_redactor(validate_luhn: bool) -> PiiRedactor {
         let patterns: Vec<PatternEntry> = [
             (PiiEntityType::Email, r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}"),
-            (PiiEntityType::CreditCard, r"\b(?:\d[ \-]?){13,19}\b"),
+            (PiiEntityType::CreditCard, r"(?:\b|[A-Za-z_]|\\u[0-9a-fA-F]{4})((?:\d[ \-]?){13,19})\b"),
             (
                 PiiEntityType::Phone,
                 r"(?:\+?1[\s\-.]?)?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}|\+\d{1,3}(?:[ .\-]?\(?\d{1,5}\)?){2,6}|\b0\d{1,4}(?:[ .\-]\d{2,4}){1,3}\b",
