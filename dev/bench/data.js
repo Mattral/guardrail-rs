@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797572504139,
+  "lastUpdate": 1798113827154,
   "repoUrl": "https://github.com/Mattral/guardrail-rs",
   "entries": {
     "Benchmark": [
@@ -8579,6 +8579,144 @@ window.BENCHMARK_DATA = {
             "name": "stage_evaluate_async/pii_redactor_async_with_pii",
             "value": 5092,
             "range": "± 33",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "88831350+Mattral@users.noreply.github.com",
+            "name": "Min Htet Myet",
+            "username": "Mattral"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d593ee3a780ea2791a91452deaa061afcc211da2",
+          "message": "Merge pull request #67 from Mattral/docs/changelog-1-0-2\n\ndocs: add changelog entries for the detection and proxy fixes",
+          "timestamp": "2026-12-24T20:55:15+09:00",
+          "tree_id": "abba449b0bce517e520fc51a33fcdc6c72220054",
+          "url": "https://github.com/Mattral/guardrail-rs/commit/d593ee3a780ea2791a91452deaa061afcc211da2"
+        },
+        "date": 1798113825790,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "regex_injection_scanner/64B",
+            "value": 288,
+            "range": "± 1",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "regex_injection_scanner/1024B",
+            "value": 3386,
+            "range": "± 20",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "regex_injection_scanner/4096B",
+            "value": 13191,
+            "range": "± 27",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "regex_injection_scanner/8192B",
+            "value": 26266,
+            "range": "± 242",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "regex_injection_scanner_1MiB/english",
+            "value": 3410552,
+            "range": "± 15441",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "regex_injection_scanner_1MiB/japanese",
+            "value": 3991494,
+            "range": "± 8466",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "regex_injection_scanner_1MiB/korean",
+            "value": 3511093,
+            "range": "± 33485",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "regex_injection_scanner_1MiB/russian",
+            "value": 4808654,
+            "range": "± 6904",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "regex_injection_scanner_1MiB/french",
+            "value": 9975688,
+            "range": "± 85657",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "regex_injection_scanner_1MiB/full_width",
+            "value": 8862463,
+            "range": "± 138992",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "pii_redactor/46B",
+            "value": 359,
+            "range": "± 4",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "pii_redactor/742B",
+            "value": 4683,
+            "range": "± 20",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "pii_redactor/2998B",
+            "value": 18293,
+            "range": "± 33",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "pii_redactor/4079B",
+            "value": 24668,
+            "range": "± 637",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "pii_redactor/6034B",
+            "value": 37813,
+            "range": "± 327",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "pii_stream/2058B_in_4B_deltas",
+            "value": 159666,
+            "range": "± 2500",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "pii_stream/2058B_whole_text_baseline",
+            "value": 12605,
+            "range": "± 160",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "stage_evaluate_async/regex_injection_async_clean",
+            "value": 3399,
+            "range": "± 88",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "stage_evaluate_async/pii_redactor_async_with_pii",
+            "value": 5475,
+            "range": "± 95",
             "unit": "ns/iter"
           }
         ]
