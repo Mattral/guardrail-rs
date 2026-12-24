@@ -7,6 +7,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading from 1.0.1
+
+No configuration change is needed. These things behave differently:
+
+- **More text is scanned.** A request can now be redacted or blocked because
+  of the tool outputs, search results and documents listed below. They also
+  count towards length limits: a `token_count_exceeds` policy rule, and
+  `max_windows` of the ONNX stages, which answers `403`
+  `input_too_long_for_classifier` unless `on_oversize = "allow"`.
+- **More card and phone numbers are redacted**, in any message. With
+  `action = "block"` those requests are refused.
+- **Some numbers are no longer replaced** by `[PHONE]`: Unix timestamps,
+  parts of longer numbers, and digits in hex strings. A few real phone
+  numbers written the same way now pass through: ten digits together that
+  start with 1, and a country code without `+` (`919876543210`). With
+  `redact_responses` the same goes for model responses.
+- **`error.message` is a fixed sentence** for prompt injection and toxicity
+  blocks. `error.code` is unchanged. The reason is in the log at `info` and
+  in the audit log, so with `log_level = "warn"` or `"error"`, turn on
+  `[observability.audit_log]` to keep it.
+
+### Fixed
+
+- With the default entity list, most card numbers not written in groups of
+  four became `[PHONE]` followed by their last digits
+  (`4111111111111111` gave `[PHONE]111111`). They are now replaced whole, in
+  whatever order `stages.pii_redactor.entities` lists the types.
+- A card number is also found next to other digits, such as an expiry date,
+  a reference or a phone number, and right after a letter or an escaped line
+  break (`\n` in tool-call arguments). A short number right before or after
+  a card can be replaced with it.
+- Lists of years (`2022 2023 2024 2025`) are no longer taken for card
+  numbers.
+- The phone pattern no longer matches part of a longer run of digits, digits
+  in a hex string, or ten digits together that start with 1, such as a Unix
+  timestamp. In tool-call arguments those matches left invalid JSON. Other
+  ten-digit IDs and ten decimal places are still replaced.
+- These phone formats are now replaced whole: national numbers with long
+  groups (`0171 1234567`, `(030) 12345678`) or without separators
+  (`07911123456`, `015112345678`), the prefix `00`, Russian and Brazilian
+  mobile numbers (`89161234567`, `21987654321`), a `+` written as `%2B` or
+  `\u002B`, and extensions (`x42`, `ext42`).
+- On the Nemotron-PII test split the phone pattern now removes 94.5% of phone
+  numbers (93.0% before), and 43% of its matches are phone numbers (33%
+  before). Some card numbers that fail the Luhn check used to be cut up by
+  the phone pattern and now pass through whole (`eval/RESULTS-pii.md`).
+- Text in these places is now scanned: the Responses API's
+  `custom_tool_call` input, `custom_tool_call_output`, `mcp_call` arguments,
+  output and error, and shell and patch outputs; Anthropic `search_result`
+  blocks, `document` titles, context and content blocks, and both kinds of
+  block inside a `tool_result`.
+
+### Changed
+
+- The `403` body of a prompt injection or toxicity block no longer contains
+  the rule that matched or the model's score. This goes by the block code, so
+  a custom stage that blocks with `BlockCode::PromptInjection` or
+  `BlockCode::Toxicity` gets the fixed message too. Policy messages are
+  returned as written.
+
+### Documentation
+
+- The README and `docs/benchmarks.md` say that the pipeline latency covers
+  the checks alone, without HTTP and JSON parsing. `docs/benchmarks.md`
+  compares 4 × 2 and 8 × 1 ONNX sessions at the same load.
+- The README gives the share of phone pattern matches that are phone
+  numbers, and the threat model lists request fields that are not scanned.
+
 ## [1.0.1] - 2026-12-18
 
 A documentation and test release: no change to the proxy's behaviour,
