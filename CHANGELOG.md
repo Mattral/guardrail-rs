@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading from 1.0.1
+
+No configuration change is needed. Three things behave differently:
+
+- Requests can now be redacted or blocked because of text in the tool
+  outputs, search results and documents listed below.
+- Code that reads `error.message` of a prompt injection or toxicity block
+  gets a fixed sentence. `error.code` is unchanged.
+- Some numbers that used to become `[PHONE]` now reach the model (see
+  below).
+
+### Fixed
+
+- With the default entity list, a card number written without separators
+  became `[PHONE]` followed by its last digits. It is now replaced whole,
+  in whatever order `stages.pii_redactor.entities` lists the types. A card
+  number next to other digits, such as an expiry date, is found too.
+- The phone pattern no longer matches part of a longer number or of a word,
+  or ten digits together that start with 1, such as a Unix timestamp. In
+  tool-call arguments those matches produced invalid JSON. On the
+  Nemotron-PII test split, 43% of its matches are phone numbers (33%
+  before), and it removes 91.7% of phone numbers (93.0% before). Card
+  numbers that fail the Luhn check were often cut up by the phone pattern;
+  they now usually pass through whole (`eval/RESULTS-pii.md`).
+  The default checks take about 7% longer: 58 µs at 8 KB against 54 µs in
+  the same local run.
+- Text in these places is now scanned: the Responses API's
+  `custom_tool_call` input, `custom_tool_call_output`, `mcp_call` arguments
+  and output, and shell and patch outputs; Anthropic `search_result`
+  blocks, `document` titles, context and content blocks, and both kinds of
+  block inside a `tool_result`.
+
+### Changed
+
+- The `403` body of a prompt injection or toxicity block no longer contains
+  the rule that matched or the model's score. Both are still in the log and
+  the audit record. Policy messages are returned as written.
+
+### Documentation
+
+- The README and `docs/benchmarks.md` say that the pipeline latency covers
+  the checks alone, without HTTP and JSON parsing. The comparison of 4 × 2
+  and 8 × 1 ONNX sessions gives latency at equal load.
+- The README gives the share of phone pattern matches that are phone
+  numbers, and the threat model lists request fields that are not scanned.
+
 ## [1.0.1] - 2026-12-18
 
 A documentation and test release: no change to the proxy's behaviour,
