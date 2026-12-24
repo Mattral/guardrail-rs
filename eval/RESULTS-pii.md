@@ -29,8 +29,8 @@ How to read these numbers: [README.md](README.md#pii).
 | Entity | Matches | On a labelled value of its kind | On other labelled data | On unlabelled text |
 |---|---|---|---|---|
 | Email | 545 | 544 | 1 | 0 |
-| Phone | 525 | 235 | 287 | 3 |
-| CreditCard | 19 | 14 | 5 | 0 |
+| Phone | 529 | 235 | 291 | 3 |
+| CreditCard | 18 | 14 | 4 | 0 |
 | Ssn | 89 | 74 | 10 | 5 |
 | IpAddress | 144 | 77 | 62 | 5 |
 | ApiKey | 23 | 21 | 2 | 0 |
@@ -58,8 +58,8 @@ All 100,000 records of the test split, fetched with `eval/fetch-nemotron-pii.py`
 | Entity | Matches | On a labelled value of its kind | On other labelled data | On unlabelled text |
 |---|---|---|---|---|
 | Email | 53766 | 53644 | 115 | 7 |
-| Phone | 50903 | 21945 | 28692 | 266 |
-| CreditCard | 2385 | 1529 | 841 | 15 |
+| Phone | 51500 | 21945 | 29270 | 285 |
+| CreditCard | 2232 | 1529 | 688 | 15 |
 | Ssn | 7687 | 6043 | 1212 | 432 |
 | IpAddress | 18013 | 10469 | 7324 | 220 |
 | ApiKey | 2995 | 2659 | 331 | 5 |

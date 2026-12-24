@@ -113,7 +113,7 @@ provider, creating a data-governance and compliance risk.
 - The phone pattern also replaces other numbers in phone-like formats,
   mostly other identifiers (fax and account numbers), labelled `[PHONE]`.
   On the same dataset 43% of its matches were labelled phone numbers. It
-  leaves digits inside a longer run of digits or letters alone, and ten
+  leaves digits inside a longer number or a hex string alone, and ten
   digits together that start with 1, such as a Unix timestamp. Other
   ten-digit IDs are still replaced.
 - Response redaction is off by default.
