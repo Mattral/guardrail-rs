@@ -376,7 +376,7 @@ Always matches. Useful as a final catch-all rule.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `log_level` | `"trace"` \| `"debug"` \| `"info"` \| `"warn"` \| `"error"` | `"info"` | Log verbosity, passed to `tracing_subscriber::EnvFilter`. |
+| `log_level` | `"trace"` \| `"debug"` \| `"info"` \| `"warn"` \| `"error"` | `"info"` | Log verbosity, passed to `tracing_subscriber::EnvFilter`. The reason for a block is logged at `info`; above that, only the audit log has it. |
 | `log_format` | `"pretty"` \| `"json"` | `"pretty"` | Log output format. `"json"` is recommended for production log aggregation (Datadog, Splunk, Loki). |
 | `metrics_port` | integer | `0` | Reserved for serving `/metrics` on a separate port, which is not implemented: `/metrics` is served on `server.listen_addr()` alongside the proxy endpoints. `0` means no separate port. |
 | `otlp_endpoint` | string | `""` | OpenTelemetry OTLP gRPC endpoint, e.g. `"http://localhost:4317"`. Empty disables OTLP export. Must start with `http://`, `https://`, or `grpc://` if set. Each scanned request exports a `guardrail.request` span (`request_id`, `model`, `provider`, `decision`, `http.status_code`, `entities_found`) with a child `guardrail.stage.<stage>` span per stage (`decision`, `entities_found`) and a `guardrail.upstream.forward` span (`upstream_url`, `http.status_code`). Resource `service.name` is `guardrail-rs`. Read at startup only. |

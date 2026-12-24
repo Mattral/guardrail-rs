@@ -101,7 +101,7 @@ the JSON body shown below; inspect `error.code` to distinguish
 ```json
 {
   "error": {
-    "message": "Prompt injection detected (rule: ...).",
+    "message": "Prompt injection detected.",
     "type": "guardrail_block",
     "code": "prompt_injection",
     "guardrail_request_id": "5f2c1e3a-...-...-...-..."

@@ -691,6 +691,27 @@ fn text_block(block: &Value) -> Option<&str> {
     block.get("text").and_then(Value::as_str)
 }
 
+/// What a caller is told about a block. The built-in detectors' reasons name
+/// the rule that matched or the model's score, which would help someone
+/// rewrite a prompt until it passes, so every block with
+/// [`BlockCode::PromptInjection`] or [`BlockCode::Toxicity`], also from a
+/// custom stage, gets a fixed sentence. The full reason stays in the log (at
+/// `info`) and the audit record. Reasons with any other code are passed on.
+///
+/// [`BlockCode::PromptInjection`]: guardrail_core::decision::BlockCode::PromptInjection
+/// [`BlockCode::Toxicity`]: guardrail_core::decision::BlockCode::Toxicity
+pub(crate) fn caller_message<'a>(
+    reason: &'a str,
+    code: &guardrail_core::decision::BlockCode,
+) -> &'a str {
+    use guardrail_core::decision::BlockCode;
+    match code {
+        BlockCode::PromptInjection => "Prompt injection detected.",
+        BlockCode::Toxicity => "Toxic content detected.",
+        _ => reason,
+    }
+}
+
 /// Build a JSON error body for a blocked request, matching the OpenAI error
 /// envelope shape so client SDKs can parse it without special-casing.
 ///
@@ -970,6 +991,35 @@ mod tests {
         assert!(scanned.clone().apply(&req).is_err());
         req.messages.clear();
         assert!(scanned.apply(&req).is_err());
+    }
+
+    #[test]
+    fn test_caller_message_leaves_out_rules_and_scores() {
+        use guardrail_core::decision::BlockCode;
+        for (reason, code, expected) in [
+            (
+                "Prompt injection detected (rule: (?i)ignore).",
+                BlockCode::PromptInjection,
+                "Prompt injection detected.",
+            ),
+            (
+                "Toxicity score 0.931 >= threshold 0.900",
+                BlockCode::Toxicity,
+                "Toxic content detected.",
+            ),
+            (
+                "Not allowed here.",
+                BlockCode::PolicyViolation,
+                "Not allowed here.",
+            ),
+            (
+                "PII detected: Email",
+                BlockCode::Custom("pii_detected".into()),
+                "PII detected: Email",
+            ),
+        ] {
+            assert_eq!(caller_message(reason, &code), expected);
+        }
     }
 
     #[test]

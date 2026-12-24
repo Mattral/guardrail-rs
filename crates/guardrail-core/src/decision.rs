@@ -26,7 +26,9 @@ pub enum Decision {
     },
     /// Request must be blocked; do not forward to the upstream.
     Block {
-        /// Human-readable reason for blocking.
+        /// Human-readable reason for blocking. The proxy returns it to the
+        /// caller, except with [`BlockCode::PromptInjection`] and
+        /// [`BlockCode::Toxicity`], where the caller gets a fixed message.
         reason: String,
         /// Machine-readable block code for programmatic handling.
         code: BlockCode,
