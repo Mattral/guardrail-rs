@@ -118,7 +118,9 @@ async fn audit_log_excludes_message_content_and_api_keys() {
             .status(),
         200
     );
-    assert_eq!(send(INJECTION.to_string()).await.unwrap().status(), 403);
+    let blocked = send(INJECTION.to_string()).await.unwrap();
+    assert_eq!(blocked.status(), 403);
+    let blocked: serde_json::Value = blocked.json().await.unwrap();
 
     // One request holds the only place; the next is turned away.
     let slow = tokio::spawn(send(SLOW_TEXT.to_string()));
@@ -148,7 +150,12 @@ async fn audit_log_excludes_message_content_and_api_keys() {
         ["allow", "redact", "block", "reject", "allow"],
         "audit log:\n{log}"
     );
-    // The caller gets a fixed message; the matching rule is only in here.
+    // The caller gets a fixed message and a request ID, which leads to the
+    // record with the matching rule.
+    assert_eq!(
+        records[2]["fields"]["request_id"], blocked["error"]["guardrail_request_id"],
+        "audit log:\n{log}"
+    );
     let reason = records[2]["fields"]["reason"].as_str().unwrap();
     assert!(reason.contains("(rule: "), "audit log:\n{log}");
     let rejection = &records[3]["fields"];

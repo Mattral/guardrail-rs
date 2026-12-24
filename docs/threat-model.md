@@ -73,7 +73,9 @@ persona.
   ([details](benchmarks.md#detection)).
 - A caller whose request is blocked is told "Prompt injection detected."
   The rule that matched, or the model's score, is in the log and the audit
-  record, under the same request ID.
+  record, under the same request ID. The log has it at `info`: with
+  `log_level = "warn"` or `"error"`, turn on
+  `[observability.audit_log]` to keep it.
 
 **Residual risk:** Highly novel injection techniques (new jailbreak styles,
 obfuscation that normalization doesn't undo, such as spaced letters or

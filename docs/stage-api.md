@@ -40,6 +40,10 @@ pub trait Stage: Send + Sync + 'static {
 | `RateLimit` | `"rate_limit"` | Reserved for future rate-limiting stages |
 | `Custom(String)` | *(your string)* | Custom stage-defined code |
 
+The caller gets `reason` as the error message, except with `PromptInjection`
+and `Toxicity`: those get a fixed sentence, and your `reason` goes to the log
+and the audit record only. Use `Custom` if the caller should read it.
+
 ## Contract
 
 Every stage implementation **must** satisfy these invariants:
