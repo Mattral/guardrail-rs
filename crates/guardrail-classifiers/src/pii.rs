@@ -197,10 +197,11 @@ fn ends_with_escape(before: &str) -> bool {
 fn cards_in_run(text: &str, run: Range<usize>, validate_luhn: bool) -> Vec<Range<usize>> {
     let bytes = text.as_bytes();
     let in_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    let mut groups = digit_groups(text, run.clone());
-    if bytes.get(run.end).is_some_and(|&b| in_word(b)) {
-        groups.pop();
-    }
+    let groups = digit_groups(text, run.clone());
+    // The start of a word, such as the 12 in `12kg`, is left out of `whole`.
+    // Only a number written the way cards are can end there.
+    let letter_follows = bytes.get(run.end).is_some_and(|&b| in_word(b));
+    let whole = groups.len() - usize::from(letter_follows && !groups.is_empty());
     let before = &text[..run.start];
     let touches_letter =
         !ends_with_escape(before) && before.bytes().next_back().is_some_and(in_word);
@@ -237,7 +238,10 @@ fn cards_in_run(text: &str, run: Range<usize>, validate_luhn: bool) -> Vec<Range
         for at in usize::from(plus) * first..groups.len() {
             let shaped = card_shaped(bytes, &groups[at..])
                 .map(|len| at..at + len)
-                .find(|c| is_card(&groups[c.clone()]));
+                .find(|c| {
+                    let number = &groups[c.clone()];
+                    is_card(number) && (c.end <= whole || !goes_on_as_id(text, span(number)))
+                });
             cards.extend(shaped);
         }
     }
@@ -272,8 +276,8 @@ fn cards_in_run(text: &str, run: Range<usize>, validate_luhn: bool) -> Vec<Range
     let next_phone = next_set(&in_phone);
     let next_card = next_set(&in_card);
     let mut start = first;
-    while start < groups.len() {
-        let part_end = next_phone[start];
+    while start < whole {
+        let part_end = next_phone[start].min(whole);
         let free_end = next_card[start].min(part_end);
         let part = longest_prefix(&groups[start..part_end]);
         let free = longest_prefix(&groups[start..free_end]);
@@ -434,13 +438,31 @@ fn phones_in_run(text: &str, groups: &[Range<usize>], cards: &[Range<usize>]) ->
     phones
 }
 
+/// Whether the digits at `range`, with a letter right after them, are the
+/// start or the middle of a hex string. Letters and nothing else after them
+/// are a word stuck to the number, also if they could be hex (`CAD`).
+fn goes_on_as_id(text: &str, range: Range<usize>) -> bool {
+    let bytes = text.as_bytes();
+    let starts_word = range.start == 0
+        || !bytes[range.start - 1].is_ascii_alphanumeric()
+        || ends_with_escape(&text[..range.start]);
+    let only_letters_follow = bytes[range.end..]
+        .iter()
+        .take(ID_REACH)
+        .take_while(|b| b.is_ascii_alphanumeric())
+        .all(u8::is_ascii_alphabetic);
+    !(starts_word && only_letters_follow) && is_part_of_id(text, range)
+}
+
+/// How far to look each way for the rest of an ID. The rest of a longer word
+/// doesn't matter, and looking at all of it for every match in it would be
+/// quadratic.
+const ID_REACH: usize = 64;
+
 /// Whether the digits at `range`, if written without separators, belong to a
 /// longer ID: a hex string of 12 or more characters around them, or one or
 /// two letters right before eleven digits (`"L28492017456"`).
 fn is_part_of_id(text: &str, range: Range<usize>) -> bool {
-    /// How far to look each way. The rest of a longer word doesn't matter,
-    /// and looking at all of it for every match in it would be quadratic.
-    const REACH: usize = 64;
     let bytes = text.as_bytes();
     let digits = &bytes[range.clone()];
     if !digits.iter().all(u8::is_ascii_digit) {
@@ -451,10 +473,10 @@ fn is_part_of_id(text: &str, range: Range<usize>) -> bool {
     let left = if ends_with_escape(before) {
         0
     } else {
-        let near = before.as_bytes().iter().rev().take(REACH);
+        let near = before.as_bytes().iter().rev().take(ID_REACH);
         near.take_while(in_word).count()
     };
-    let near = bytes[range.end..].iter().take(REACH);
+    let near = bytes[range.end..].iter().take(ID_REACH);
     let right = near.take_while(in_word).count();
     if (1..=2).contains(&left) && digits.len() == 11 && !matches!(digits[0], b'0' | b'1') {
         return true;
@@ -1164,7 +1186,7 @@ mod tests {
     #[case("4111-1111 1111-1111 20271", "[CARD] 20271")]
     #[case("3056 930902 5904 12/27", "[CARD] 12/27")]
     #[case("8111 1111 1111 1112 12/27", "8111 1111 1111 1112 12/27")]
-    #[case("12 4111 1111 1111 1111a", "12 4111 1111 1111 1111a")]
+    #[case("12 4111 1111 1111 1111a", "12 [CARD]a")]
     #[case("555-867-5309 555-104-4567", "555-867-5309 555-104-4567")]
     #[case("LIKE '%4111 1111 1111 1111%'", "LIKE '%[CARD]%'")]
     #[case(r"\n5005 4111 1111 1111 1111", r"\n[CARD]")]
@@ -1223,6 +1245,34 @@ mod tests {
     #[case(r"a\b621234567890 1234 569", r"a\b[CARD]")]
     #[case(r"a\f621234567890 1234 569", r"a\f[CARD]")]
     fn test_card_rules_without_the_phone_pattern(#[case] text: &str, #[case] expected: &str) {
+        let r = PiiRedactor::new(vec![PiiEntityType::CreditCard], true).unwrap();
+        assert_eq!(r.redact_text(text), expected);
+    }
+
+    #[rstest]
+    #[case("4111111111111111USD", "[CARD]USD")]
+    #[case("4111111111111111CAD", "[CARD]CAD")]
+    #[case("4111111111111111exp1227", "[CARD]exp1227")]
+    #[case("4111111111111111_visa", "[CARD]_visa")]
+    #[case("4111 1111 1111 1111USD", "[CARD]USD")]
+    #[case("4111-1111-1111-1111 12USD", "[CARD] 12USD")]
+    #[case("378282246310005EUR", "[CARD]EUR")]
+    #[case("3782 822463 10005x", "[CARD]x")]
+    #[case("Visa4111111111111111USD", "Visa[CARD]USD")]
+    #[case(r"card:\n4111111111111111CAD", r"card:\n[CARD]CAD")]
+    #[case("+4915122259471 4111111111111111USD", "+4915122259471 [CARD]USD")]
+    // the Luhn check still counts
+    #[case("4111111111111112USD", "4111111111111112USD")]
+    // written like no card
+    #[case("41 11111111 111111USD", "41 11111111 111111USD")]
+    // hex strings, and a number with an exponent
+    #[case("4111111111111111a7", "4111111111111111a7")]
+    #[case("sha 9f4111111111111111c03b", "sha 9f4111111111111111c03b")]
+    #[case("0x4111111111111111ff", "0x4111111111111111ff")]
+    #[case(r#"{"n":4111111111111111e5}"#, r#"{"n":4111111111111111e5}"#)]
+    // an IBAN with letters in it
+    #[case("FR72 3056 9309 0259 04M2 606", "FR72 3056 9309 0259 04M2 606")]
+    fn test_card_with_a_letter_right_after(#[case] text: &str, #[case] expected: &str) {
         let r = PiiRedactor::new(vec![PiiEntityType::CreditCard], true).unwrap();
         assert_eq!(r.redact_text(text), expected);
     }
