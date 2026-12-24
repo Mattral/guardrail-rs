@@ -31,10 +31,10 @@
       "unlabelled": 5
     },
     "Phone": {
-      "other_labelled": 433,
-      "own_kind": 237,
-      "total": 675,
-      "unlabelled": 5
+      "other_labelled": 287,
+      "own_kind": 235,
+      "total": 525,
+      "unlabelled": 3
     },
     "Ssn": {
       "other_labelled": 10,
@@ -62,15 +62,15 @@
     "credit_debit_card": {
       "all": [
         129,
-        37
+        25
       ],
       "intl": [
         68,
-        16
+        11
       ],
       "us": [
         61,
-        21
+        14
       ]
     },
     "credit_debit_card, Luhn-valid only": {
@@ -132,11 +132,11 @@
     "phone_number": {
       "all": [
         250,
-        237
+        235
       ],
       "intl": [
         124,
-        111
+        109
       ],
       "us": [
         126,

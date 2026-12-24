@@ -16,8 +16,8 @@ How to read these numbers: [README.md](README.md#pii).
 | Label | Entity | All | US locale | International |
 |---|---|---|---|---|
 | email | Email | 544 of 547: 99.5% (98.4–99.8%) | 228 of 230: 99.1% (96.9–99.8%) | 316 of 317: 99.7% (98.2–99.9%) |
-| phone_number | Phone | 237 of 250: 94.8% (91.3–96.9%) | 126 of 126: 100.0% (97.0–100.0%) | 111 of 124: 89.5% (82.9–93.8%) |
-| credit_debit_card | CreditCard | 37 of 129: 28.7% (21.6–37.0%) | 21 of 61: 34.4% (23.7–47.0%) | 16 of 68: 23.5% (15.0–34.9%) |
+| phone_number | Phone | 235 of 250: 94.0% (90.3–96.3%) | 126 of 126: 100.0% (97.0–100.0%) | 109 of 124: 87.9% (81.0–92.5%) |
+| credit_debit_card | CreditCard | 25 of 129: 19.4% (13.5–27.0%) | 14 of 61: 23.0% (14.2–34.9%) | 11 of 68: 16.2% (9.3–26.7%) |
 | credit_debit_card, Luhn-valid only | CreditCard | 14 of 14: 100.0% (78.5–100.0%) | 8 of 8: 100.0% (67.6–100.0%) | 6 of 6: 100.0% (61.0–100.0%) |
 | ssn | Ssn | 74 of 74: 100.0% (95.1–100.0%) | 45 of 45: 100.0% (92.1–100.0%) | 29 of 29: 100.0% (88.3–100.0%) |
 | ipv4 | IpAddress | 47 of 47: 100.0% (92.4–100.0%) | 22 of 22: 100.0% (85.1–100.0%) | 25 of 25: 100.0% (86.7–100.0%) |
@@ -29,7 +29,7 @@ How to read these numbers: [README.md](README.md#pii).
 | Entity | Matches | On a labelled value of its kind | On other labelled data | On unlabelled text |
 |---|---|---|---|---|
 | Email | 545 | 544 | 1 | 0 |
-| Phone | 675 | 237 | 433 | 5 |
+| Phone | 525 | 235 | 287 | 3 |
 | CreditCard | 19 | 14 | 5 | 0 |
 | Ssn | 89 | 74 | 10 | 5 |
 | IpAddress | 144 | 77 | 62 | 5 |
@@ -45,20 +45,20 @@ All 100,000 records of the test split, fetched with `eval/fetch-nemotron-pii.py`
 | Label | Entity | All | US locale | International |
 |---|---|---|---|---|
 | email | Email | 53644 of 53930: 99.5% (99.4–99.5%) | 21901 of 22012: 99.5% (99.4–99.6%) | 31743 of 31918: 99.5% (99.4–99.5%) |
-| phone_number | Phone | 22259 of 23930: 93.0% (92.7–93.3%) | 11640 of 11662: 99.8% (99.7–99.9%) | 10619 of 12268: 86.6% (85.9–87.2%) |
-| credit_debit_card | CreditCard | 4156 of 12867: 32.3% (31.5–33.1%) | 2155 of 6616: 32.6% (31.5–33.7%) | 2001 of 6251: 32.0% (30.9–33.2%) |
+| phone_number | Phone | 21947 of 23930: 91.7% (91.4–92.1%) | 11635 of 11662: 99.8% (99.7–99.8%) | 10312 of 12268: 84.1% (83.4–84.7%) |
+| credit_debit_card | CreditCard | 2457 of 12867: 19.1% (18.4–19.8%) | 1263 of 6616: 19.1% (18.2–20.1%) | 1194 of 6251: 19.1% (18.1–20.1%) |
 | credit_debit_card, Luhn-valid only | CreditCard | 1527 of 1528: 99.9% (99.6–100.0%) | 792 of 793: 99.9% (99.3–100.0%) | 735 of 735: 100.0% (99.5–100.0%) |
 | ssn | Ssn | 6045 of 6062: 99.7% (99.6–99.8%) | 3967 of 3975: 99.8% (99.6–99.9%) | 2078 of 2087: 99.6% (99.2–99.8%) |
 | ipv4 | IpAddress | 6077 of 6078: 100.0% (99.9–100.0%) | 3224 of 3224: 100.0% (99.9–100.0%) | 2853 of 2854: 100.0% (99.8–100.0%) |
 | ipv6 | IpAddress | 3135 of 3139: 99.9% (99.7–100.0%) | 1648 of 1652: 99.8% (99.4–99.9%) | 1487 of 1487: 100.0% (99.7–100.0%) |
-| api_key | ApiKey | 2253 of 4667: 48.3% (46.8–49.7%) | 1108 of 2277: 48.7% (46.6–50.7%) | 1145 of 2390: 47.9% (45.9–49.9%) |
+| api_key | ApiKey | 2238 of 4667: 48.0% (46.5–49.4%) | 1101 of 2277: 48.4% (46.3–50.4%) | 1137 of 2390: 47.6% (45.6–49.6%) |
 
 ### What each pattern matched
 
 | Entity | Matches | On a labelled value of its kind | On other labelled data | On unlabelled text |
 |---|---|---|---|---|
 | Email | 53766 | 53644 | 115 | 7 |
-| Phone | 67369 | 22257 | 44434 | 678 |
+| Phone | 50903 | 21945 | 28692 | 266 |
 | CreditCard | 2385 | 1529 | 841 | 15 |
 | Ssn | 7687 | 6043 | 1212 | 432 |
 | IpAddress | 18013 | 10469 | 7324 | 220 |

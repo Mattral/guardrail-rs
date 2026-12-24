@@ -233,7 +233,13 @@ fn keep_match(entity: &PiiEntityType, matched: &str, after_key_phrase: bool) -> 
 /// alternatives (starting with `+` or `0`) need 9 to 15 digits, the range of
 /// real numbers with their prefixes; and an SSN-shaped value
 /// (`123-45-6789`) is left for the SSN pattern.
+///
+/// Ten digits together starting with 1 are not a North American number (area
+/// codes start with 2 to 9); Unix timestamps look like that until 2033.
 fn phone_match_is_plausible(s: &str) -> bool {
+    if s.len() == 10 && s.starts_with('1') && s.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
     let digits = s.bytes().filter(u8::is_ascii_digit).count();
     if (s.starts_with('+') || s.starts_with('0')) && !(9..=15).contains(&digits) {
         return false;
@@ -715,14 +721,15 @@ fn entity_pattern(entity: &PiiEntityType) -> &'static str {
             // wins, so a North American number is never lost to a longer
             // international match that the digit check then drops:
             // - North American: +1-555-867-5309, (555) 867-5309,
-            //   555.867.5309, 5558675309;
+            //   555.867.5309, 5558675309, 555-867-5309x42; not inside a
+            //   longer run of digits or letters;
             // - international, with a country code: +7 495 728-5438,
             //   +962 79 856 4321, +33 3 21 45 72 89;
             // - national with a trunk 0 and separators: 0161 457 8932,
             //   02-627-4865, 031 234 789.
             // The last two are kept only with 9 to 15 digits, and never in
             // SSN shape (`phone_match_is_plausible`).
-            r"(?:\+?1[\s\-.]?)?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}|\+[0-9]{1,3}(?:[ .\-]?\(?[0-9]{1,5}\)?){2,6}|(?-u:\b)0[0-9]{1,4}(?:[ .\-][0-9]{2,4}){1,3}(?-u:\b)"
+            r"(?-u:\b{start-half})(?:\+?1[\s\-.]?)?\(?[0-9]{3}\)?[\s\-.]?[0-9]{3}[\s\-.]?[0-9]{4}(?:x[0-9]{1,6})?(?-u:\b{end-half})|\+[0-9]{1,3}(?:[ .\-]?\(?[0-9]{1,5}\)?){2,6}|(?-u:\b)0[0-9]{1,4}(?:[ .\-][0-9]{2,4}){1,3}(?-u:\b)"
         }
         PiiEntityType::CreditCard => {
             // Matches 13–19 digit sequences with optional spaces/hyphens
@@ -763,9 +770,27 @@ mod tests {
     #[case("Ring 0161 457 8932 please", "Ring [PHONE] please")]
     #[case("Office 02-627-4865", "Office [PHONE]")]
     #[case("Call (555) 867-5309", "Call [PHONE]")]
+    #[case("Call 5558675309", "Call [PHONE]")]
+    #[case("Call 15558675309", "Call [PHONE]")]
+    #[case("Tel:+1-555-867-5309.", "Tel:[PHONE].")]
+    #[case("Call 555-867-5309x42", "Call [PHONE]")]
+    #[case("Tel 0321456789", "Tel [PHONE]")]
+    #[case("電話5558675309です", "電話[PHONE]です")]
     fn test_phone_formats_redacted(#[case] text: &str, #[case] expected: &str) {
         let r = PiiRedactor::new(vec![PiiEntityType::Phone], true).unwrap();
         assert_eq!(r.redact_text(text), expected);
+    }
+
+    #[rstest]
+    #[case(r#"{"created_after": 1734567890}"#)]
+    #[case(r#"{"created_after_ms": 1734567890123}"#)]
+    #[case("id 394328000000")]
+    #[case("id 41555501320000")]
+    #[case("sha a4155550132bc")]
+    #[case("order_4155550132")]
+    fn test_numbers_that_are_not_phones_are_kept(#[case] text: &str) {
+        let r = PiiRedactor::new(vec![PiiEntityType::Phone], true).unwrap();
+        assert_eq!(r.redact_text(text), text);
     }
 
     #[rstest]
@@ -1178,7 +1203,7 @@ mod tests {
             (PiiEntityType::CreditCard, r"\b(?:\d[ \-]?){13,19}\b"),
             (
                 PiiEntityType::Phone,
-                r"(?:\+?1[\s\-.]?)?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}|\+\d{1,3}(?:[ .\-]?\(?\d{1,5}\)?){2,6}|\b0\d{1,4}(?:[ .\-]\d{2,4}){1,3}\b",
+                r"\b{start-half}(?:\+?1[\s\-.]?)?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}(?:x\d{1,6})?\b{end-half}|\+\d{1,3}(?:[ .\-]?\(?\d{1,5}\)?){2,6}|\b0\d{1,4}(?:[ .\-]\d{2,4}){1,3}\b",
             ),
             (PiiEntityType::Ssn, r"\b\d{3}[-\s]\d{2}[-\s]\d{4}\b"),
             (
