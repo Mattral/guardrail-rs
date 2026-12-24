@@ -115,50 +115,53 @@ fn redaction_targets(entry: &PatternEntry, text: &str, validate_luhn: bool) -> V
         .collect()
 }
 
-/// Card numbers in `text`, by the card pattern and, if `validate_luhn`, the
-/// Luhn check.
-///
-/// The pattern takes up to 19 digits with single separators, so digits next
-/// to a card number (an expiry date, a security code, a reference) can become
-/// part of the match and make the check fail. Such a match is searched again
-/// for a number written the way cards are, unless it is the rest of an IBAN,
-/// which is written in groups of four too.
-///
-/// A match right after a letter counts only if it is written the way cards
-/// are. Otherwise the search goes on after its first digits, so that a code
-/// such as `AB12` doesn't hide the card number behind it.
+/// Card numbers in `text`. The pattern finds runs of digits with single
+/// separators; [`cards_in_run`] finds the cards in each.
 fn card_targets(pattern: &Regex, text: &str, validate_luhn: bool) -> Vec<Range<usize>> {
-    let valid = |digits: &str| !validate_luhn || luhn_valid(digits);
-    let mut targets = Vec::new();
-    let mut pos = 0;
-    while let Some(m) = pattern.captures_at(text, pos).and_then(|c| c.get(1)) {
-        let before = &text[..m.start()];
-        let digits = m.as_str().trim_end_matches([' ', '-']);
-        let whole = m.start()..m.start() + digits.len();
-        let (card, next) = if follows_letter(before) {
-            let first_group = digits.find([' ', '-']).unwrap_or(digits.len());
-            (
-                card_shaped_at(text, m.start(), valid),
-                m.start() + first_group,
-            )
-        } else if valid(digits) && !is_cut_from_phones(before, digits, &text[whole.end..]) {
-            (Some(whole), m.end())
-        } else if follows_iban_prefix(before) {
-            (None, m.end())
-        } else {
-            let card = digit_group_starts(digits)
-                .find_map(|at| card_shaped_at(text, m.start() + at, valid));
-            (card, m.end())
-        };
-        pos = card.as_ref().map_or(next, |c| c.end);
-        targets.extend(card);
-    }
-    targets
+    pattern
+        .find_iter(text)
+        .flat_map(|run| {
+            let before = &text[..run.start()];
+            let start = (run.start() + digits_in_escape(before)).min(run.end());
+            let mut cards = cards_in_run(text, start..run.end(), validate_luhn);
+            // `%41` can also be a percent sign and a number.
+            if before.ends_with('%') {
+                cards.extend(cards_in_run(text, run.range(), validate_luhn));
+            }
+            merge_overlapping(cards)
+        })
+        .collect()
 }
 
-/// Whether `before` ends inside a word. The end of an escape is not a word.
-fn follows_letter(before: &str) -> bool {
-    !ends_with_escape(before) && before.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+fn merge_overlapping(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.sort_by_key(|r| (r.start, r.end));
+    let mut merged: Vec<Range<usize>> = Vec::new();
+    for range in ranges {
+        match merged.last_mut() {
+            Some(last) if range.start < last.end => last.end = last.end.max(range.end),
+            _ => merged.push(range),
+        }
+    }
+    merged
+}
+
+/// How many digits after `before` complete a JSON or URL escape: 4 after
+/// `\u`, 1 after `\u00a`, 2 after `%`.
+fn digits_in_escape(before: &str) -> usize {
+    let bytes = before.as_bytes();
+    let hex = bytes
+        .iter()
+        .rev()
+        .take(3)
+        .take_while(|b| b.is_ascii_hexdigit())
+        .count();
+    (0..=hex)
+        .find_map(|n| match &bytes[..bytes.len() - n] {
+            [.., b'\\', b'u'] => Some(4 - n),
+            [.., b'%'] if n < 2 => Some(2 - n),
+            _ => None,
+        })
+        .unwrap_or(0)
 }
 
 /// Whether `before` ends with a JSON or URL escape: `\n`, `\u00a0`, `%20`.
@@ -172,89 +175,250 @@ fn ends_with_escape(before: &str) -> bool {
     }
 }
 
-/// Whether `digits` end in the middle of a longer list of digit groups and
-/// look like phone numbers: grouped 3-3-4, ten digits together, or starting
-/// with `+` or `0`. Two phone numbers next to each other match the card
-/// pattern, and one in ten such pairs passes the Luhn check.
-fn is_cut_from_phones(before: &str, digits: &str, after: &str) -> bool {
-    let cut = matches!(after.as_bytes(), [b' ' | b'-', b'0'..=b'9', ..]);
-    let groups: Vec<usize> = digits.split([' ', '-']).map(str::len).collect();
-    cut && (before.ends_with('+')
-        || digits.starts_with('0')
-        || groups.contains(&10)
-        || groups.windows(3).any(|w| w == [3, 3, 4]))
-}
-
-/// Whether `before` ends with the start of an IBAN: a country code and two
-/// check digits, as a group of their own (`"FR72 "`).
-fn follows_iban_prefix(before: &str) -> bool {
-    let Some(before) = before.strip_suffix([' ', '-']) else {
-        return false;
-    };
-    let word = before
-        .rsplit(|c: char| !c.is_ascii_alphanumeric())
-        .next()
-        .unwrap_or_default();
-    matches!(
-        word.as_bytes(),
-        [b'A'..=b'Z', b'A'..=b'Z', b'0'..=b'9', b'0'..=b'9']
-    )
-}
-
-/// Where each run of digits in `s` starts.
-fn digit_group_starts(s: &str) -> impl Iterator<Item = usize> + '_ {
-    let bytes = s.as_bytes();
-    (0..bytes.len())
-        .filter(|&i| bytes[i].is_ascii_digit() && (i == 0 || !bytes[i - 1].is_ascii_digit()))
-}
-
-/// The card number starting at `start`, if there is one: 13 to 19 digits
-/// together, 4-4-4-4, 4-6-5 or 4-6-4 with one kind of separator, starting
-/// with 2 to 6 as payment cards do, and passing `valid`.
-fn card_shaped_at(text: &str, start: usize, valid: impl Fn(&str) -> bool) -> Option<Range<usize>> {
-    const GROUPED: [&[usize]; 3] = [&[4, 4, 4, 4], &[4, 6, 5], &[4, 6, 4]];
+/// The card numbers in `run`, digits with single separators in `text`.
+///
+/// Other numbers can stand next to a card number (an expiry date, a
+/// reference, a phone number), so the run is searched for:
+///
+/// 1. numbers written the way cards are ([`card_shaped`]). One in ten wrong
+///    ones passes the Luhn check, so where two overlap both are redacted:
+///    picking one could leave digits of the real card;
+/// 2. up to 19 digits from the start of the run, in any grouping.
+///
+/// Phone numbers in the run are left to the phone pattern.
+fn cards_in_run(text: &str, run: Range<usize>, validate_luhn: bool) -> Vec<Range<usize>> {
     let bytes = text.as_bytes();
-    if !matches!(bytes.get(start), Some(b'2'..=b'6')) {
-        return None;
+    let in_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut groups = digit_groups(text, run.clone());
+    if bytes.get(run.end).is_some_and(|&b| in_word(b)) {
+        groups.pop();
     }
-    let digits_from = |at: usize| {
-        bytes[at..]
-            .iter()
-            .take_while(|b| b.is_ascii_digit())
-            .count()
+    let before = &text[..run.start];
+    let touches_letter =
+        !ends_with_escape(before) && before.bytes().next_back().is_some_and(in_word);
+    let is_card = |groups: &[Range<usize>]| {
+        let is_year = |g: &Range<usize>| {
+            g.len() == 4 && (text[g.clone()].starts_with("19") || text[g.clone()].starts_with("20"))
+        };
+        let digits: usize = groups.iter().map(Range::len).sum();
+        (13..=19).contains(&digits)
+            && !groups.iter().all(is_year)
+            && (!validate_luhn || luhn_valid(&text[span(groups)]))
     };
-    let word_ends = |end: usize| {
-        !bytes
-            .get(end)
-            .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
-    };
-    let grouped = |groups: &[usize]| {
-        let separator = *bytes.get(start + groups[0])?;
-        if !matches!(separator, b' ' | b'-') {
-            return None;
+
+    // The rest of a word, such as the 12 in `AB12`. Only a number written
+    // the way cards are can start there.
+    let mut first = usize::from(touches_letter);
+    // An IBAN is written in groups of four too.
+    let iban = touches_letter
+        && groups.first().is_some_and(|g| g.len() == 2)
+        && matches!(before.as_bytes(), [rest @ .., b'A'..=b'Z', b'A'..=b'Z']
+            if !rest.last().is_some_and(|&b| in_word(b)));
+    let plus = before.ends_with('+');
+    if plus {
+        let digits: usize = groups.iter().map(Range::len).sum();
+        if digits <= 15 {
+            return Vec::new();
         }
-        let mut at = start;
-        for (i, &len) in groups.iter().enumerate() {
-            if i > 0 {
-                if bytes.get(at) != Some(&separator) {
-                    return None;
-                }
-                at += 1;
-            }
-            if digits_from(at) != len {
-                return None;
-            }
-            at += len;
+        // +4915122259471
+        first = usize::from((5..=15).contains(&groups[0].len()));
+    }
+
+    let mut cards: Vec<Range<usize>> = Vec::new();
+    if !iban {
+        for at in usize::from(plus) * first..groups.len() {
+            let shaped = card_shaped(bytes, &groups[at..])
+                .map(|len| at..at + len)
+                .find(|c| is_card(&groups[c.clone()]));
+            cards.extend(shaped);
         }
-        Some(at)
+    }
+    let phones = phones_in_run(text, &groups, &cards);
+    let mut in_phone = vec![false; groups.len()];
+    for at in phones.iter().cloned().flatten() {
+        in_phone[at] = true;
+    }
+    cards.retain(|c| !in_phone[c.clone()].contains(&true));
+    if !validate_luhn {
+        // Every number passes, so overlaps say nothing.
+        let mut end = 0;
+        cards.retain(|c| {
+            let keep = c.start >= end;
+            if keep {
+                end = c.end;
+            }
+            keep
+        });
+    }
+
+    // Numbers in any grouping: a whole part between two phone numbers, or
+    // else what is left of it around the cards found so far.
+    let phone_like = |window: &Range<usize>| {
+        let starts_like_one = plus || text[groups[window.start].clone()].starts_with('0');
+        window.end < groups.len() && starts_like_one
     };
-    let together = digits_from(start);
-    let single = (13..=19).contains(&together).then_some(start + together);
-    single
+    let mut in_card = vec![false; groups.len()];
+    for at in cards.iter().cloned().flatten() {
+        in_card[at] = true;
+    }
+    let next_phone = next_set(&in_phone);
+    let next_card = next_set(&in_card);
+    let mut start = first;
+    while start < groups.len() {
+        let part_end = next_phone[start];
+        let free_end = next_card[start].min(part_end);
+        let part = longest_prefix(&groups[start..part_end]);
+        let free = longest_prefix(&groups[start..free_end]);
+        let starts_part = start == first || in_phone[start - 1];
+        let is_whole = starts_part && start + part == part_end;
+        let mut found = false;
+        for len in [if is_whole { part } else { 0 }, free] {
+            let window = start..start + len;
+            if !found && len > 0 && !phone_like(&window) && is_card(&groups[window.clone()]) {
+                start = window.end;
+                cards.push(window);
+                found = true;
+            }
+        }
+        if !found {
+            start = if free > 0 { start + free } else { free_end + 1 };
+        }
+    }
+
+    let cards = cards.into_iter().map(|c| span(&groups[c])).collect();
+    merge_overlapping(cards)
+}
+
+/// For each position, that of the next `true` from there on, or the length.
+fn next_set(flags: &[bool]) -> Vec<usize> {
+    let mut next = vec![flags.len(); flags.len()];
+    let mut seen = flags.len();
+    for (at, &flag) in flags.iter().enumerate().rev() {
+        if flag {
+            seen = at;
+        }
+        next[at] = seen;
+    }
+    next
+}
+
+/// The runs of digits in `range` of `text`.
+fn digit_groups(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
+    let mut groups = Vec::new();
+    let mut start = range.start;
+    for group in text[range].split([' ', '-']) {
+        if !group.is_empty() {
+            groups.push(start..start + group.len());
+        }
+        start += group.len() + 1;
+    }
+    groups
+}
+
+/// From the start of the first group to the end of the last.
+fn span(groups: &[Range<usize>]) -> Range<usize> {
+    match groups {
+        [first, .., last] => first.start..last.end,
+        [only] => only.clone(),
+        [] => 0..0,
+    }
+}
+
+/// How many of `groups` make up 13 to 19 digits, as many as possible. If
+/// there are fewer digits, 0; a longer single group counts as 1 to skip it.
+fn longest_prefix(groups: &[Range<usize>]) -> usize {
+    let mut digits = 0;
+    let mut len = 0;
+    for (i, group) in groups.iter().enumerate() {
+        digits += group.len();
+        if digits > 19 {
+            return len.max(1);
+        }
+        if digits >= 13 {
+            len = i + 1;
+        }
+    }
+    len
+}
+
+/// How many groups the number at the start of `groups` has, for each way
+/// cards are written that fits: 13 to 19 digits together, or 4-4-4-4-3,
+/// 4-4-4-4, 4-6-5, 4-6-4 or 4-4-4-2. Payment cards start with 2 to 6.
+fn card_shaped<'a>(
+    bytes: &'a [u8],
+    groups: &'a [Range<usize>],
+) -> impl Iterator<Item = usize> + 'a {
+    const SHAPES: [&[usize]; 5] = [
+        &[4, 4, 4, 4, 3],
+        &[4, 4, 4, 4],
+        &[4, 6, 5],
+        &[4, 6, 4],
+        &[4, 4, 4, 2],
+    ];
+    let starts = groups
+        .first()
+        .is_some_and(|g| matches!(bytes[g.start], b'2'..=b'6'));
+    let together = starts && (13..=19).contains(&groups[0].len());
+    let grouped = SHAPES.iter().filter(move |shape| {
+        starts
+            && groups.len() >= shape.len()
+            && shape.iter().zip(groups).all(|(&len, g)| g.len() == len)
+    });
+    together
+        .then_some(1)
         .into_iter()
-        .chain(GROUPED.iter().filter_map(|g| grouped(g)))
-        .find(|&end| word_ends(end) && valid(&text[start..end]))
-        .map(|end| start..end)
+        .chain(grouped.map(|shape| shape.len()))
+}
+
+fn one_separator(bytes: &[u8], groups: &[Range<usize>]) -> bool {
+    groups
+        .windows(2)
+        .all(|w| bytes[w[0].end] == bytes[groups[0].end])
+}
+
+/// Phone numbers in a run of digit groups: ten digits together, 3-3-4 with
+/// one kind of separator, or the end of `(555) 867-5309`. A card number
+/// that the last four digits could belong to wins if it goes on with the
+/// same separator.
+fn phones_in_run(text: &str, groups: &[Range<usize>], cards: &[Range<usize>]) -> Vec<Range<usize>> {
+    let bytes = text.as_bytes();
+    let mut starts_card = vec![false; groups.len()];
+    let mut inside_card = vec![false; groups.len()];
+    for card in cards {
+        starts_card[card.start] = true;
+        inside_card[card.start + 1..card.end].fill(true);
+    }
+    let mut phones = Vec::new();
+    let lens: Vec<usize> = groups.iter().map(Range::len).collect();
+    let mut at = 0;
+    if let [3, 4, ..] = lens[..] {
+        let before = &bytes[..groups[0].start];
+        let before = before.strip_suffix(b" ").unwrap_or(before);
+        if matches!(before, [.., b'0'..=b'9', b'0'..=b'9', b'0'..=b'9', b')']) {
+            phones.push(0..2);
+            at = 2;
+        }
+    }
+    while at < groups.len() {
+        let len = match lens[at..] {
+            [10, ..] => 1,
+            [3, 3, 4, ..] if one_separator(bytes, &groups[at..at + 3]) => {
+                let goes_on = groups.len() > at + 3 && one_separator(bytes, &groups[at..at + 4]);
+                let in_card = inside_card[at] || (goes_on && starts_card[at + 2]);
+                if in_card {
+                    0
+                } else {
+                    3
+                }
+            }
+            _ => 0,
+        };
+        if len > 0 {
+            phones.push(at..at + len);
+        }
+        at += len.max(1);
+    }
+    phones
 }
 
 /// Whether a match of `entity`'s pattern is redacted. The patterns alone
@@ -773,11 +937,9 @@ fn entity_pattern(entity: &PiiEntityType) -> &'static str {
             r"(?:\+?1[\s\-.]?)?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}|\+[0-9]{1,3}(?:[ .\-]?\(?[0-9]{1,5}\)?){2,6}|(?-u:\b)0[0-9]{1,4}(?:[ .\-][0-9]{2,4}){1,3}(?-u:\b)"
         }
         PiiEntityType::CreditCard => {
-            // Matches 13–19 digit sequences with optional spaces/hyphens.
-            // A letter or an escape may come right before: tool-call
-            // arguments are scanned as JSON text, where a line break is
-            // `\n`, and URLs write a space as `%20`.
-            r"(?:(?-u:\b)|[A-Za-z_]|\\u[0-9a-fA-F]{4}|%[0-9a-fA-F]{2})((?:[0-9][ \-]?){13,19})(?-u:\b)"
+            // A run of 13 or more digits with single spaces or hyphens;
+            // `cards_in_run` finds the card numbers in it.
+            r"[0-9](?:[ \-]?[0-9]){12,}"
         }
         PiiEntityType::Ssn => r"(?-u:\b)[0-9]{3}[-\s][0-9]{2}[-\s][0-9]{4}(?-u:\b)",
         PiiEntityType::IpAddress => {
@@ -866,9 +1028,92 @@ mod tests {
     #[case("8111 1111 1111 1112 12/27", "8111 1111 1111 1112 12/27")]
     #[case("12 4111 1111 1111 1111a", "12 4111 1111 1111 1111a")]
     #[case("555-867-5309 555-104-4567", "555-867-5309 555-104-4567")]
+    #[case("LIKE '%4111 1111 1111 1111%'", "LIKE '%[CARD]%'")]
+    #[case(r"\n5005 4111 1111 1111 1111", r"\n[CARD]")]
+    #[case("REF2002 4111 1111 1111 1111", "REF[CARD]")]
+    #[case("5005 4111 1111 1111 1111", "[CARD]")]
+    #[case("in 2022 2023 2024 2025 2026", "in 2022 2023 2024 2025 2026")]
+    #[case("q=%202437 7343 7586 0011 296 4111 1111 1111 1111", "q=%[CARD] [CARD]")]
+    #[case("3056 9309 0259 04 4111 1111 1111 1111", "[CARD] [CARD]")]
+    #[case("ref 12 3056 9309 0259 04", "ref 12 [CARD]")]
+    #[case("in 2022 2023 2024 2025", "in 2022 2023 2024 2025")]
+    #[case("4111 1111 1111 1111 12 6212 3456 7890 1234 569", "[CARD] 12 [CARD]")]
+    #[case(r"\n1 6212 3456 7890 1234 569", r"\n1 [CARD]")]
+    #[case(r"a\t4111111111111111", r"a\t[CARD]")]
+    #[case(r"a\r4111111111111111", r"a\r[CARD]")]
+    #[case(r"a\b6212 3456 7890 1234 569", r"a\b[CARD]")]
+    #[case(r"a\f6212 3456 7890 1234 569", r"a\f[CARD]")]
+    #[case("12 4111-1111 1111-1111 20271", "12 [CARD] 20271")]
     fn test_card_next_to_other_digits(#[case] text: &str, #[case] expected: &str) {
         let r = PiiRedactor::new(vec![PiiEntityType::CreditCard], true).unwrap();
         assert_eq!(r.redact_text(text), expected);
+    }
+
+    #[rstest]
+    #[case("555-867-6979 4111 1111 1111 1111", "[PHONE] [CARD]")]
+    #[case("(555) 201-5309 4111 1111 1111 1111", "[PHONE] [CARD]")]
+    #[case("5558675309 4111 1111 1111 1111", "[PHONE] [CARD]")]
+    #[case("AB12 4075 2776 8380 5309 307-877-8489", "AB12 [CARD] [PHONE]")]
+    #[case("4111 1111 1111 1111 555-867-5309", "[CARD] [PHONE]")]
+    #[case("4111111111111111 5558675309", "[CARD] [PHONE]")]
+    #[case("+4915122259471", "[PHONE]")]
+    #[case("2024-12-24 769-932-1973", "2024-12-24 [PHONE]")]
+    fn test_card_next_to_a_phone_number(#[case] text: &str, #[case] expected: &str) {
+        let r = PiiRedactor::default();
+        assert_eq!(r.redact_text(text), expected);
+    }
+
+    /// Each of these passes the Luhn check in a place where it doesn't count,
+    /// or needs two rules to work together.
+    #[rstest]
+    #[case("4111111111111111 102", "[CARD]")]
+    #[case("5558675309 20009", "5558675309 20009")]
+    #[case("(555) 201-5302 4111 1111 1111 1111", "(555) 201-5302 [CARD]")]
+    #[case("+49 1512 2259 109", "+49 1512 2259 109")]
+    #[case("+4915122259471 12 34", "+4915122259471 12 34")]
+    #[case("123 456 4111 1111 1111 1111", "123 456 [CARD]")]
+    #[case("6212 3456 7890 1234 569 555 1234", "[CARD] 555 1234")]
+    #[case(r"a\t621234567890 1234 569", r"a\t[CARD]")]
+    #[case(r"a\r621234567890 1234 569", r"a\r[CARD]")]
+    #[case(r"a\b621234567890 1234 569", r"a\b[CARD]")]
+    #[case(r"a\f621234567890 1234 569", r"a\f[CARD]")]
+    fn test_card_rules_without_the_phone_pattern(#[case] text: &str, #[case] expected: &str) {
+        let r = PiiRedactor::new(vec![PiiEntityType::CreditCard], true).unwrap();
+        assert_eq!(r.redact_text(text), expected);
+    }
+
+    #[test]
+    fn test_card_length_is_checked_without_luhn() {
+        let r = PiiRedactor::new(vec![PiiEntityType::CreditCard], false).unwrap();
+        for text in [
+            "1234 12345678901234567890",
+            "12345678901234567890",
+            "+4915122259471",
+        ] {
+            assert_eq!(r.redact_text(text), text);
+        }
+        assert_eq!(r.redact_text("1234567890123"), "[CARD]");
+        let two = "4222 2222 2222 2222 5555 5555 5555 4444";
+        assert_eq!(r.redact_text(two), "[CARD] [CARD]");
+    }
+
+    /// One run of digits can be as long as the request, so the search in it
+    /// must stay linear.
+    #[test]
+    fn test_long_run_of_cards_and_phones_is_scanned_in_linear_time() {
+        let r = PiiRedactor::new(vec![PiiEntityType::CreditCard], true).unwrap();
+        let start = std::time::Instant::now();
+        for (piece, expected) in [
+            ("555 867 5309 4111-1111-1111-1111 ", "555 867 5309 [CARD] "),
+            ("0161 496 0000 ", "0161 496 0000 "),
+            ("555 867 5309 ", "555 867 5309 "),
+            ("4111 ", "4111 "),
+        ] {
+            let out = r.redact_text(&piece.repeat(50_000));
+            assert_eq!(out, expected.repeat(50_000));
+        }
+        let elapsed = start.elapsed();
+        assert!(elapsed < std::time::Duration::from_secs(20), "{elapsed:?}");
     }
 
     #[rstest]
@@ -1263,7 +1508,7 @@ mod tests {
     fn unicode_redactor(validate_luhn: bool) -> PiiRedactor {
         let patterns: Vec<PatternEntry> = [
             (PiiEntityType::Email, r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}"),
-            (PiiEntityType::CreditCard, r"(?:\b|[A-Za-z_]|\\u[0-9a-fA-F]{4}|%[0-9a-fA-F]{2})((?:\d[ \-]?){13,19})\b"),
+            (PiiEntityType::CreditCard, r"\d(?:[ \-]?\d){12,}"),
             (
                 PiiEntityType::Phone,
                 r"(?:\+?1[\s\-.]?)?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}|\+\d{1,3}(?:[ .\-]?\(?\d{1,5}\)?){2,6}|\b0\d{1,4}(?:[ .\-]\d{2,4}){1,3}\b",
@@ -1326,6 +1571,13 @@ mod tests {
         "+7 495 728-5438",
         "0161 457 8932",
         "02-627-4865",
+        "6212 3456 7890 1234 569",
+        "3782 822463 10005",
+        "5005 ",
+        "2024 2025 ",
+        "AB12 ",
+        "\\n",
+        "%20",
         "18:22:45",
         "API key J7mZxP2kR9lBqN0tW4vC5eSfY8zU1aVd",
         "api_key=d2a8f1b4-1c3e-479b-8e4d-2f6a1b9c3d5e",

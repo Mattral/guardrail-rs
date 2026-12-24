@@ -169,7 +169,7 @@ limits: [threat model](threat-model.md#1-prompt-injection-request-side).
 |-------------|---------------------|-------|
 | `email` | `[EMAIL]` | RFC 5321-style pattern. |
 | `phone` | `[PHONE]` | North American formats (`+1-555-867-5309`, `(555) 867-5309`, `555.867.5309`, `5558675309`); international numbers with a country code (`+7 495 728-5438`, `+33 3 21 45 72 89`); national numbers with a leading 0 and separators (`0161 457 8932`, `02-627-4865`). The last two need 9–15 digits. |
-| `credit_card` | `[CARD]` | 13–19 digit sequences; subject to `validate_luhn`. Always matched before `phone`, whatever the order of `entities`, and also next to other digits such as an expiry date. |
+| `credit_card` | `[CARD]` | 13–19 digit sequences; subject to `validate_luhn`. Always matched before `phone`, whatever the order of `entities`. A card number is also found next to other digits, such as an expiry date or a reference; a four-digit number right before it can be replaced with it. |
 | `ssn` | `[SSN]` | `123-45-6789` or `123 45 6789`. |
 | `ip_address` | `[IP_ADDRESS]` | IPv4 and simplified IPv6. Clock times such as `18:22:45` are not matched. |
 | `api_key` | `[API_KEY]` | OpenAI (`sk-...`), Anthropic (`sk-ant-...`), GitHub (`ghp_`/`gho_`/`ghs_`), and `Bearer <token>`; also a token of 16+ characters mixing letters and digits right after a phrase naming a key or secret (`API key`, `api_key=`, `access token:`, `client secret is`), where only the token is replaced. |
