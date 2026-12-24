@@ -13,9 +13,9 @@
       "unlabelled": 0
     },
     "CreditCard": {
-      "other_labelled": 4,
+      "other_labelled": 5,
       "own_kind": 14,
-      "total": 18,
+      "total": 19,
       "unlabelled": 0
     },
     "Email": {

@@ -30,7 +30,7 @@ How to read these numbers: [README.md](README.md#pii).
 |---|---|---|---|---|
 | Email | 545 | 544 | 1 | 0 |
 | Phone | 675 | 237 | 433 | 5 |
-| CreditCard | 18 | 14 | 4 | 0 |
+| CreditCard | 19 | 14 | 5 | 0 |
 | Ssn | 89 | 74 | 10 | 5 |
 | IpAddress | 144 | 77 | 62 | 5 |
 | ApiKey | 23 | 21 | 2 | 0 |
@@ -59,7 +59,7 @@ All 100,000 records of the test split, fetched with `eval/fetch-nemotron-pii.py`
 |---|---|---|---|---|
 | Email | 53766 | 53644 | 115 | 7 |
 | Phone | 67369 | 22257 | 44434 | 678 |
-| CreditCard | 2232 | 1529 | 688 | 15 |
+| CreditCard | 2383 | 1529 | 838 | 16 |
 | Ssn | 7687 | 6043 | 1212 | 432 |
 | IpAddress | 18013 | 10469 | 7324 | 220 |
 | ApiKey | 2995 | 2659 | 331 | 5 |
