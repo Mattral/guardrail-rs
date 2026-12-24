@@ -360,10 +360,12 @@ equal to `sessions`.
 With 8 threads in total, 4 × 2 has the most throughput and takes half the
 memory of 8 × 1. A lone request takes 176 ms against 296 ms. The two
 pool-full medians, 310 and 656 ms, are at different loads (4 and 8 requests
-in flight); in the two tables where both setups had 8 in flight, the medians
-were 636 ms for 4 × 2 and 657 ms for 8 × 1. A second inference thread cuts the latency of one
-request by 40% (296 → 176 ms); beyond 4 there is nothing left to gain. Using all 16 hardware threads (bottom three rows) is no faster than
-using 8.
+in flight). With 8 in flight for both, the medians were about the same:
+657 ms for 8 × 1 (the pool size table above) and 636 ms for 4 × 2 (the
+[smaller machines](#smaller-machines) table, a run limited to 8 logical
+CPUs). A second inference thread cuts the latency of one request by 40%
+(296 → 176 ms); beyond 4 there is nothing left to gain. Using all 16
+hardware threads (bottom three rows) is no faster than using 8.
 
 #### Why throughput stops at 8 sessions
 
