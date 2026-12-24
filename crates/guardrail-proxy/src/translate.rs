@@ -631,9 +631,10 @@ fn text_block(block: &Value) -> Option<&str> {
 
 /// What a caller is told about a block. The built-in detectors' reasons name
 /// the rule that matched or the model's score, which would help someone
-/// rewrite a prompt until it passes, so callers get a fixed sentence and the
-/// full reason stays in the log and the audit record. Other reasons (policy
-/// messages, PII entity types, errors, custom stages) are passed on.
+/// rewrite a prompt until it passes, so every block with their codes
+/// (`prompt_injection` and `toxicity`, also from a custom stage) gets a fixed
+/// sentence. The full reason stays in the log and the audit record. Reasons
+/// with any other code are passed on.
 pub(crate) fn caller_message<'a>(
     reason: &'a str,
     code: &guardrail_core::decision::BlockCode,
